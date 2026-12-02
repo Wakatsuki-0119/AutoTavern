@@ -47,7 +47,10 @@ by Changlian Ma and Limin Wang, Nanjing University and Shanghai AI Laboratory.
 The release includes TavernGym and TavernBench. The trained TavernAgent, its weights and
 training code, and the benchmark item generators are not included.
 
-TavernGym targets **37.2 (Season 15: Warped Empire)**; see the [patch notes](docs/PATCH_37.2.md).
+TavernGym targets **37.2 (Season 15: Warped Empire)**. See the
+[release notes and known limitations](docs/RELEASE_37.2.md) or the
+[detailed patch notes](docs/PATCH_37.2.md).
+
 TavernBench keeps the paper's **36.6.3** tasks, labels, saved states and results unchanged.
 The historical saved states cannot be loaded by 37.2; use the upstream `v1.0.0` release
 for simulator and tool-use reproduction.
