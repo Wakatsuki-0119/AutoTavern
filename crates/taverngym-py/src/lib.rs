@@ -102,6 +102,16 @@ impl PyGame {
         check_seat(&self.g, p)?;
         Ok(obs_bytes(py, &taverngym::obs::observe(&self.g, p)))
     }
+    /// Complete numeric player observation, v2 (4137 floats, 447 cards).
+    fn observe2<'py>(&self, py: Python<'py>, p: usize) -> PyResult<ObsBytes<'py>> {
+        check_seat(&self.g, p)?;
+        Ok(obs_bytes(py, &taverngym::obs2::observe2(&self.g, p)))
+    }
+    /// All normal player-visible information as JSON; excludes seeds and replay data.
+    fn player_view(&self, py: Python<'_>, p: usize) -> PyResult<String> {
+        check_seat(&self.g, p)?;
+        Ok(py.detach(|| taverngym::visible::player_view(&self.g, p).to_string()))
+    }
     /// The scripted bot's choice for seat `p` (the game's random stream is not moved).
     fn bot_action(&mut self, p: usize) -> PyResult<usize> {
         check_seat(&self.g, p)?;
@@ -206,6 +216,19 @@ impl PySoloEnv {
     fn observe<'py>(&self, py: Python<'py>) -> ObsBytes<'py> {
         obs_bytes(py, &self.env.observe())
     }
+    fn observe2<'py>(&self, py: Python<'py>) -> ObsBytes<'py> {
+        obs_bytes(
+            py,
+            &taverngym::obs2::observe2(&self.env.game, self.env.agent),
+        )
+    }
+    fn player_view(&self) -> PyResult<String> {
+        serde_json::to_string(&taverngym::visible::player_view(
+            &self.env.game,
+            self.env.agent,
+        ))
+        .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
     fn legal_mask<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
         mask_bytes(py, &self.env.legal_mask())
     }
@@ -283,6 +306,22 @@ impl PyBatchEnv {
         let (mut m, mut r) = (vec![0u8; n * N_ACTIONS], vec![0u8; n]);
         let env = &self.env;
         py.detach(|| env.observe(&mut f, &mut c, &mut m, &mut r))
+            .map_err(PyRuntimeError::new_err)?;
+        Ok((
+            f32_bytes(py, &f),
+            i32_bytes(py, &c),
+            PyBytes::new(py, &m),
+            PyBytes::new(py, &r),
+        ))
+    }
+    /// Like `observe` with the v2 observation.
+    fn observe2<'py>(&self, py: Python<'py>) -> PyResult<BatchObs<'py>> {
+        use taverngym::obs2::{OBS2_CARDS, OBS2_FLOATS};
+        let n = self.env.n_slots();
+        let (mut f, mut c) = (vec![0f32; n * OBS2_FLOATS], vec![0i32; n * OBS2_CARDS]);
+        let (mut m, mut r) = (vec![0u8; n * N_ACTIONS], vec![0u8; n]);
+        let env = &self.env;
+        py.detach(|| env.observe2(&mut f, &mut c, &mut m, &mut r))
             .map_err(PyRuntimeError::new_err)?;
         Ok((
             f32_bytes(py, &f),
@@ -389,7 +428,7 @@ fn card_info(index: usize) -> PyResult<(String, String, String, u8)> {
     if index == 0 || index > db().len() {
         return Err(PyValueError::new_err("bad card index"));
     }
-    let c = db().get(taverngym::cards::CardId((index - 1) as u16));
+    let c = db().get(taverngym::cards::CardId((index - 1) as u32));
     Ok((c.id.clone(), c.name.clone(), c.name_zh.clone(), c.tier))
 }
 
@@ -429,6 +468,7 @@ fn run_bot_games(
 fn layout() -> Vec<(&'static str, usize)> {
     use taverngym::actions as a;
     use taverngym::obs as o;
+    use taverngym::obs2 as o2;
     vec![
         ("MINION_F", o::MINION_F),
         ("ITEM_F", o::ITEM_F),
@@ -462,6 +502,23 @@ fn layout() -> Vec<(&'static str, usize)> {
         ("N_ACTIONS", a::N_ACTIONS),
         ("OBS_FLOATS", o::OBS_FLOATS),
         ("OBS_CARDS", o::OBS_CARDS),
+        ("OBS2_FLOATS", o2::OBS2_FLOATS),
+        ("OBS2_CARDS", o2::OBS2_CARDS),
+        ("K_ATT_BOARD", o2::K_ATT_BOARD),
+        ("K_ATT_ITEM", o2::K_ATT_ITEM),
+        ("K_ATT_OPP", o2::K_ATT_OPP),
+        ("X_MINION", o2::X_MINION),
+        ("X_MISSION", o2::X_MISSION),
+        ("G37_2_F", o2::G37_2_F),
+        ("K_OPP_TRINKETS", o2::K_OPP_TRINKETS),
+        ("COND_F", o2::COND_F),
+        ("POWER_F", o2::POWER_F),
+        ("OPP_SUM_F", o2::OPP_SUM_F),
+        ("OPP_SUM_TYPES", o2::OPP_SUM_TYPES),
+        ("OPP_SUM_RESULTS", o2::OPP_SUM_RESULTS),
+        ("GOAL_K", o2::GOAL_K),
+        ("KW_COUNT", taverngym::types::Kw::NAMES.len()),
+        ("RACE_COUNT", taverngym::types::Races::COUNT),
     ]
 }
 
@@ -522,6 +579,44 @@ fn card_static<'py>(py: Python<'py>) -> (usize, Bound<'py, PyBytes>) {
     (F, f32_bytes(py, &out))
 }
 
+type ObservationBlock = (&'static str, usize);
+
+#[pyfunction]
+fn obs2_blocks() -> (Vec<ObservationBlock>, Vec<ObservationBlock>) {
+    (
+        taverngym::obs2::FLOAT_BLOCKS.to_vec(),
+        taverngym::obs2::CARD_BLOCKS.to_vec(),
+    )
+}
+
+/// `card_static` (66 columns, unchanged) plus 3: Resilient keyword, Mission mechanic,
+/// Timewarp pool flag.
+#[pyfunction]
+fn card_static_v2<'py>(py: Python<'py>) -> (usize, Bound<'py, PyBytes>) {
+    const OLD: usize = 10 + 5 + 11 + 11 + 12 + 11 + 1 + 4 + 1;
+    const F: usize = OLD + 3;
+    let (_, base) = card_static(py);
+    let base: Vec<f32> = base
+        .as_bytes()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
+        .collect();
+    let d = db();
+    let mut out: Vec<f32> = vec![0.0; (d.len() + 1) * F];
+    for r in 0..=d.len() {
+        out[r * F..r * F + OLD].copy_from_slice(&base[r * OLD..(r + 1) * OLD]);
+    }
+    for c in d.iter() {
+        let row = &mut out[(c.cid.idx() + 1) * F..(c.cid.idx() + 2) * F];
+        row[OLD] = ((c.kw.0 >> 12) & 1) as f32;
+        row[OLD + 1] = ((c.mech.0 >> 11) & 1) as f32;
+        row[OLD + 2] = c.pools.timewarp as u8 as f32;
+    }
+    (F, f32_bytes(py, &out))
+}
+
 #[pyfunction]
 fn default_config_json() -> String {
     serde_json::to_string_pretty(&RulesConfig::default()).unwrap()
@@ -532,6 +627,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("N_ACTIONS", N_ACTIONS)?;
     m.add("OBS_FLOATS", OBS_FLOATS)?;
     m.add("OBS_CARDS", OBS_CARDS)?;
+    m.add("OBS2_FLOATS", taverngym::obs2::OBS2_FLOATS)?;
+    m.add("OBS2_CARDS", taverngym::obs2::OBS2_CARDS)?;
     m.add("N_CARDS", db().len() + 1)?;
     m.add_class::<PyGame>()?;
     m.add_class::<PySoloEnv>()?;
@@ -546,6 +643,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(default_config_json, m)?)?;
     m.add_function(wrap_pyfunction!(layout, m)?)?;
     m.add_function(wrap_pyfunction!(card_static, m)?)?;
+    m.add_function(wrap_pyfunction!(card_static_v2, m)?)?;
+    m.add_function(wrap_pyfunction!(obs2_blocks, m)?)?;
     m.add_function(wrap_pyfunction!(catalog_json, m)?)?;
     Ok(())
 }

@@ -57,28 +57,28 @@ macro_rules! cardid {
     }};
 }
 
-/// Dense index into the card database.
+/// Dense index into the card database (widened to u32 in 37.2 to hold >4096 definitions
+/// while keeping the top 4 bits for up to 16 owned card instances).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default)]
-pub struct CardId(pub u16);
+pub struct CardId(pub u32);
 
 impl CardId {
     /// Marks a second instance of a card that keeps its own state: Souvenir Stand's copy of
     /// a trinket the player already owns. It has the same card data and script (`db().get`
     /// and `script` ignore the mark) but is a different key for per-card counters.
-    pub const COPY: u16 = 0x8000;
-    /// The table has fewer than 4096 definitions. Four high bits distinguish up to
-    /// sixteen owned instances (Eclipse, Souvenir Stand, Cubes), without changing
-    /// the historic first-copy bit or any unmarked card index.
-    pub const INSTANCE_MASK: u16 = 0xf000;
-    pub const BASE_MASK: u16 = !Self::INSTANCE_MASK;
+    pub const COPY: u32 = 0x8000_0000;
+    /// Top four bits distinguish up to sixteen owned instances (Eclipse, Souvenir Stand, Cubes),
+    /// leaving 28 bits for the base card index.
+    pub const INSTANCE_MASK: u32 = 0xf000_0000;
+    pub const BASE_MASK: u32 = !Self::INSTANCE_MASK;
     pub const INSTANCES: u16 = 16;
     pub fn instance(self, ordinal: u16) -> CardId {
         assert!(ordinal < Self::INSTANCES);
-        let mark = (ordinal >> 1) | ((ordinal & 1) << 3);
-        CardId(self.base().0 | (mark << 12))
+        let mark = ((ordinal >> 1) | ((ordinal & 1) << 3)) as u32;
+        CardId(self.base().0 | (mark << 28))
     }
     pub fn instance_ordinal(self) -> u16 {
-        let mark = self.0 >> 12;
+        let mark = (self.0 >> 28) as u16;
         ((mark & 7) << 1) | (mark >> 3)
     }
     pub fn copy(self) -> CardId {
@@ -308,7 +308,7 @@ impl CardDb {
         );
         let mut by_id = FxMap::with_capacity_and_hasher(raw.cards.len(), Default::default());
         for (i, c) in raw.cards.iter().enumerate() {
-            by_id.insert(c.id.clone(), CardId(i as u16));
+            by_id.insert(c.id.clone(), CardId(i as u32));
         }
         let lookup = |s: &str| {
             if s.is_empty() {
@@ -340,7 +340,7 @@ impl CardDb {
                     assoc = assoc.union(Races::from_name(r));
                 }
                 CardDef {
-                    cid: CardId(i as u16),
+                    cid: CardId(i as u32),
                     id: c.id.clone(),
                     dbf: c.dbf,
                     kind: CardKind::parse(&c.kind),
@@ -468,10 +468,10 @@ mod tests {
     #[test]
     fn pool_counts_match_current_ruleset() {
         let d = db();
-        assert_eq!(d.iter().filter(|c| c.pools.minion).count(), 245);
-        assert_eq!(d.iter().filter(|c| c.pools.hero).count(), 116);
-        assert_eq!(d.iter().filter(|c| c.pools.spell).count(), 70);
-        assert_eq!(d.iter().filter(|c| c.pools.trinket).count(), 234);
+        assert_eq!(d.iter().filter(|c| c.pools.minion).count(), 239);
+        assert_eq!(d.iter().filter(|c| c.pools.hero).count(), 118);
+        assert_eq!(d.iter().filter(|c| c.pools.spell).count(), 74);
+        assert_eq!(d.iter().filter(|c| c.pools.trinket).count(), 216);
     }
 
     #[test]

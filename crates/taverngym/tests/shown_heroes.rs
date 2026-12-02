@@ -17,7 +17,10 @@ fn game(seed: u64) -> Game {
         ) {
             g.apply(p, Action::Choose(0)).unwrap();
         }
+    }
+    for p in 0..g.players.len() {
         g.players[p].pending.clear();
+        g.players[p].skipping = false;
     }
     g
 }

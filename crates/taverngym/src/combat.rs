@@ -217,7 +217,11 @@ impl Game {
 
 fn run(ctx: &mut Ctx, initialize: bool) -> CombatOutcome {
     if initialize {
+        // Patch 37.2: "When you have space in combat" triggers wait until ALL Start of Combat
+        // effects have resolved.
+        ctx.in_start_of_combat = true;
         start_of_combat(ctx);
+        ctx.in_start_of_combat = false;
         ctx.flush_waiting();
     }
     ctx.frame();
@@ -572,7 +576,7 @@ pub fn attack_now(ctx: &mut Ctx, side: Side, attacker: EntityId) {
     else {
         return;
     };
-    ctx.guard(crate::guard::Site::AttackNow, u32::from(card.0));
+    ctx.guard(crate::guard::Site::AttackNow, card.0);
     if let Some(target) = pick_target(ctx, 1 - side) {
         do_attack(ctx, side, attacker, target);
         ctx.resolve_deaths();
@@ -582,9 +586,7 @@ pub fn attack_now(ctx: &mut Ctx, side: Side, attacker: EntityId) {
 /// Resolve one attack: Stealth drops, Rally and "whenever attacks" triggers fire, then both
 /// minions deal damage simultaneously (Cleave also hits the defender's neighbours).
 pub fn do_attack(ctx: &mut Ctx, side: Side, attacker: EntityId, defender: EntityId) {
-    let card = ctx
-        .minion(attacker)
-        .map_or(u32::MAX, |m| u32::from(m.card.0));
+    let card = ctx.minion(attacker).map_or(u32::MAX, |m| m.card.0);
     ctx.guard(crate::guard::Site::Attack, card);
     ctx.cs[side].attacks_made += 1;
     if let Some(m) = ctx.minion_mut(attacker) {
@@ -631,22 +633,26 @@ pub fn do_attack(ctx: &mut Ctx, side: Side, attacker: EntityId, defender: Entity
     } else {
         vec![]
     };
-    // The exchange deals all its damage first, then the damage triggers fire; Cleave carries
-    // Venomous to every target it hits.
-    ctx.defer_hits = true;
-    let venom = ctx.minion(attacker).is_some_and(|m| m.has(Kw::VENOMOUS));
-    ctx.keep_venom = cleave && venom;
-    let mut dealt = ctx.damage(attacker, defender, atk_a);
-    for n in splash {
-        dealt = dealt.saturating_add(ctx.damage(attacker, n, atk_a));
-    }
-    if ctx.keep_venom {
-        ctx.keep_venom = false;
-        if dealt > 0
-            && let Some(m) = ctx.minion_mut(attacker)
+    // Patch 37.2: Resilient halves damage taken when attacked (rounded up). Does NOT reduce
+    // damage taken while initiating an attack or non-attack effect damage.
+    // Patch 37.2 bug fix: Cleave + Venomous no longer destroys minions adjacent to the target.
+    fn resilient_dmg(ctx: &Ctx, target_eid: EntityId, raw: i32, apply_resilient: bool) -> i32 {
+        if apply_resilient
+            && raw > 0
+            && ctx.minion(target_eid).is_some_and(|m| m.has(Kw::RESILIENT))
         {
-            m.remove(Kw::VENOMOUS);
+            (raw + 1) / 2
+        } else {
+            raw
         }
+    }
+    ctx.defer_hits = true;
+    let primary_dmg = resilient_dmg(ctx, defender, atk_a, true);
+    ctx.damage(attacker, defender, primary_dmg);
+    let splash_resilient = ctx.g.cfg.resilient_reduces_cleave;
+    for n in splash {
+        let dmg = resilient_dmg(ctx, n, atk_a, splash_resilient);
+        ctx.damage(attacker, n, dmg);
     }
     if !immune_attacking {
         ctx.damage(defender, attacker, atk_d);

@@ -1,10 +1,11 @@
-"""TavernBench: tasks, labels, released answers and saved states are consistent, and the
-tool-use harness runs on the released task states."""
+"""TavernBench: frozen labels and answers remain scoreable after the 37.2 upgrade."""
 
 import gzip
 import json
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tavernbench"))
@@ -40,34 +41,19 @@ def test_every_task_has_a_label_and_the_labels_score_themselves():
             assert score.score_answer(lab, row)[0] == 1, p["id"]
 
 
-def test_the_tool_harness_plays_on_a_released_state():
+def test_historical_tool_states_are_rejected_by_the_37_2_engine():
     from tavernbench import engine as E
     from tavernbench.run_tools import TOOL_SCENARIOS, Session
 
     with gzip.open(SET / "states.jsonl.gz", "rt", encoding="utf-8") as f:
         states = {d["id"]: d for d in map(json.loads, f)}
-    prompts = [json.loads(line) for line in open(SET / "prompts.jsonl")]
+    prompts = [json.loads(line) for line in open(SET / "prompts.jsonl", encoding="utf-8")]
     tool_ids = [p["id"] for p in prompts if p["scenario"] in TOOL_SCENARIOS]
     assert len(tool_ids) == 144 and all(i in states for i in tool_ids)
     spec = states[next(i for i in tool_ids if i.startswith("P1"))]
-    s = Session(spec, sims=16)
-    out = s.call("test_play", {"actions": []})
-    assert "error" not in out and abs(out["win"] + out["tie"] + out["loss"] - 1) < 1e-6
-    assert "unknown action" in s.call("inspect", {"actions": ["dance"]}).get("error", "")
-    for spec in states.values():
-        for st in spec.get("states") or [spec["state"]]:
-            # every saved state loads in this build and holds nothing this build does not write
-            saved = json.loads(st)
-            assert set(_paths(saved)) <= set(_paths(json.loads(E.from_state(st).state_json())))
-            assert "hero_bans" not in saved["cfg"] and saved["cfg"]["turn_action_caps"] == []
-
-
-def _paths(x, path=""):
-    if isinstance(x, dict):
-        for k, v in x.items():
-            p = f"{path}.{'#' if k.isdigit() else k}"
-            yield p
-            yield from _paths(v, p)
-    elif isinstance(x, list):
-        for v in x:
-            yield from _paths(v, path + "[]")
+    # These snapshots describe the paper's older card table. Do not bypass the
+    # fingerprint check; historical simulations need the original engine.
+    with pytest.raises(ValueError, match="saved with another card table"):
+        E.from_state(spec["state"])
+    with pytest.raises(ValueError, match="saved with another card table"):
+        Session(spec, sims=16).call("test_play", {"actions": []})

@@ -7,8 +7,8 @@ all systems on a fixed 368-task subset. All paths below are relative to the repo
 
 The paper's dataset and released answers are frozen at **36.6.3**. They are not relabelled
 when TavernGym changes. Scoring the released answers still uses only the supplied labels.
-For historical simulator/tool-use reproduction, use the `v1.0.0` release; the current tool
-harness executes loaded scenes with **37.0.2** rules, so those runs are new experiments.
+The 37.2 engine rejects the paper's saved states because they use a different card table.
+For historical simulator and tool-use reproduction, use the upstream `v1.0.0` release.
 
 ## Files and labels
 

@@ -75,6 +75,11 @@ pub use trinkets_p6::{
 pub use trinkets_p8::writhing_tentacles;
 pub use yogg::wheel_of_yogg;
 pub mod helpful;
+mod patch_37_2;
+mod patch_37_2_minions;
+mod patch_37_2_returning;
+mod patch_37_2_tw_major;
+mod patch_37_2_tw_minor;
 mod putricide;
 mod quilboar;
 mod quilboar_p1;
@@ -193,6 +198,11 @@ pub fn all_scripts() -> Vec<(&'static str, Script)> {
     v.extend(heroes_gen::scripts());
     v.extend(heroes_special::scripts());
     v.extend(putricide::scripts());
+    v.extend(patch_37_2::scripts());
+    v.extend(patch_37_2_returning::scripts());
+    v.extend(patch_37_2_minions::scripts());
+    v.extend(patch_37_2_tw_minor::scripts());
+    v.extend(patch_37_2_tw_major::scripts());
     v.extend(trinkets::scripts());
     v.extend(gifts::scripts());
     v.extend(tw_beasts::scripts());
@@ -337,6 +347,22 @@ pub fn on_discard(c: &mut Ctx, side: Side, card: CardId) {
         }
         // Corrupted Coin: increase max Gold by 2.
         "BG36_303" => c.add_max_gold(side, 2),
+        // Growing Ooze (Patch 37.2): give your minions and Deity +(2+bonus)/+(1+bonus), and
+        // permanently improve future Growing Oozes by +2/+1.
+        "BG36_305" => {
+            let (a, h) = c
+                .player_ref(side)
+                .map(|p| (2 + p.stats.ooze_atk, 1 + p.stats.ooze_hp))
+                .unwrap_or((2, 1));
+            for t in c.friendly(side) {
+                c.buff(t, a, h);
+            }
+            buff_deity(c, side, a, h);
+            c.bump_player_stat(side, |st| {
+                st.ooze_atk = st.ooze_atk.saturating_add(2);
+                st.ooze_hp = st.ooze_hp.saturating_add(1);
+            });
+        }
         _ => {}
     }
 }
@@ -410,18 +436,21 @@ pub fn hand_start_of_turn(c: &mut Ctx, side: Side) {
     for _ in 0..opened {
         open_lockbox(c, side);
     }
-    // In-hand turn hooks.
-    let cards: Vec<(EntityId, CardId, bool)> = c.g.players[p]
+    // In-hand turn hooks (minions and spells with TURN_IN_HAND).
+    let cards: Vec<(EntityId, CardId, bool, i32)> = c.g.players[p]
         .hand
         .iter()
         .filter(|h| h.locked == 0)
-        .filter_map(|h| h.item.as_minion().map(|m| (h.hid, m.card, m.golden)))
-        .filter(|(_, card, _)| {
+        .map(|h| match &h.item {
+            Item::Minion(m) => (h.hid, m.card, m.golden, 0),
+            Item::Spell { card, data } => (h.hid, *card, false, *data),
+        })
+        .filter(|(_, card, _, _)| {
             script(*card)
                 .is_some_and(|s| s.has_flag(flag::TURN_IN_HAND) && s.start_of_turn.is_some())
         })
         .collect();
-    for (hid, card, golden) in cards {
+    for (hid, card, golden, data) in cards {
         let fx = script(card).and_then(|s| s.start_of_turn).unwrap();
         let prev_src = c.src.replace(card);
         fx(
@@ -433,7 +462,7 @@ pub fn hand_start_of_turn(c: &mut Ctx, side: Side) {
                 golden,
                 opt: 0,
                 pos: 0,
-                data: 0,
+                data,
             },
         );
         c.src = prev_src;
@@ -956,7 +985,7 @@ pub fn after_discover(
             let prev = c.card_data(side, source);
             let Some(p) = c.player(side) else { return };
             if prev > 0 {
-                let old = CardId((prev - 1) as u16);
+                let old = CardId((prev - 1) as u32);
                 if let Some(i) = p.rewards.iter().position(|r| *r == old) {
                     p.rewards.remove(i);
                 }
@@ -1391,6 +1420,11 @@ pub fn is_bounty(card: CardId) -> bool {
     BOUNTIES.contains(&db().get(card).id.as_str())
 }
 
+/// Whether `card` is a Tavern spell that gives stats (Squirky & Timewarped Concierge, Patch 37.2).
+pub fn is_stat_tavern_spell(card: CardId) -> bool {
+    is_tavern_spell(card) && db().get(card).text.contains('+')
+}
+
 // ---------------------------------------------------------------------------- Spellcraft
 
 /// 2 for golden Spellcraft spells (`..._Gt`, `..._t_G`), else 1.
@@ -1637,14 +1671,14 @@ pub fn buddy_power(c: &Ctx, side: Side, id: &str) -> i32 {
         .sum()
 }
 
-/// The Bonus Keywords.
+/// The Bonus Keywords (Patch 37.2: Resilient replaces Stealth in the Bonus Keyword pool).
 pub const BONUS_KWS: [Kw; 6] = [
     Kw::TAUNT,
     Kw::DIVINE_SHIELD,
     Kw::WINDFURY,
     Kw::REBORN,
     Kw::VENOMOUS,
-    Kw::STEALTH,
+    Kw::RESILIENT,
 ];
 
 /// Number of different Bonus Keywords in `side`'s warband.

@@ -65,6 +65,13 @@ pub struct Minion {
     pub triple_reward: bool,
     /// Generic per-instance script counter ("improve this", countdowns).
     pub counter: i32,
+    /// Patch 37.2 Mission state: progress accumulated toward this minion's one-time Mission,
+    /// and whether its Mission reward has been claimed. Tripling resets a completed Mission
+    /// and carries over partial progress.
+    #[serde(default)]
+    pub mission_progress: i32,
+    #[serde(default)]
+    pub mission_done: bool,
     /// State of this minion's Dark Gift (Steady Growth stage, Affinity / Replication turns).
     #[serde(default)]
     pub gift_data: i32,
@@ -151,6 +158,8 @@ impl Minion {
             pool_parts: Vec::new(),
             triple_reward: d.is_golden(),
             counter: 0,
+            mission_progress: 0,
+            mission_done: false,
             gift_data: 0,
             first_play_reward_used: false,
             pbonus_atk: 0,
@@ -444,6 +453,9 @@ pub struct HandCard {
     /// Tier (Faelin).
     #[serde(default)]
     pub held_gold: i32,
+    /// Per-card extra stats on a stat-giving Tavern spell in hand (Squirky, Patch 37.2).
+    #[serde(default)]
+    pub spell_bonus: i32,
 }
 
 /// The most Secrets a player can have in play (a rule of the game; the observation has a
@@ -616,6 +628,33 @@ pub struct PlayerStats {
     /// Cards played this turn (reset at turn start).
     pub cards_played_turn: i32,
     pub minions_played_turn: i32,
+    /// Minions bought this turn (Vanessa the Ringleader, Patch 37.2; reset at turn start).
+    #[serde(default)]
+    pub minions_bought_turn: i32,
+    /// Growing Ooze scaling bonuses this game (Patch 37.2).
+    #[serde(default)]
+    pub ooze_atk: i32,
+    #[serde(default)]
+    pub ooze_hp: i32,
+    /// Permanent "your Beasts have +a/+h this game (wherever they are)" (Goldrinn 37.2 / Goldrinn's Blessing / Elder Moonbeast).
+    #[serde(default)]
+    pub beast_atk: i32,
+    #[serde(default)]
+    pub beast_hp: i32,
+    /// Ancestral Automatons summoned this game (BG_TTN_401).
+    #[serde(default)]
+    pub automatons_summoned: i32,
+    /// Total hero damage taken this game (Pain Promoter, Patch 37.2).
+    #[serde(default)]
+    pub damage_taken_total: i32,
+    /// Number of next Battlecry minion buys discounted by (1) (Future Fighter, Patch 37.2).
+    #[serde(default)]
+    pub battlecry_discount_next: i32,
+    /// Tavern minions from Tier 3 and below have +a/+h this game (Void Pup Trainer, BG35_152).
+    #[serde(default)]
+    pub tavern_t3_atk: i32,
+    #[serde(default)]
+    pub tavern_t3_hp: i32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

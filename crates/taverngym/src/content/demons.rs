@@ -80,25 +80,16 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 ..E
             },
         ),
-        // Timewarped Devourer: start of turn, consume the Demon to the right: stats + 3 (6) Gold.
+        // Timewarped Devourer (Patch 37.2): Activate (0): Consume another friendly minion to gain
+        // its stats and 3 Gold (golden: double stats and 6 Gold).
         (
             "BG34_Giant_583",
             Script {
-                start_of_turn: Some(|c, me| {
-                    let Some((s, i)) = c.locate(me.eid) else {
-                        return;
-                    };
-                    let Some(r) = c.boards[s]
-                        .get(i + 1)
-                        .filter(|m| m.is(Races::DEMON))
-                        .map(|m| m.eid)
-                    else {
-                        return;
-                    };
-                    if c.consume_friendly(me.side, me.eid, r, me.g()).is_some() {
+                activate: Some((0, TargetSpec::FriendlyOther, |c, me, t| {
+                    if c.consume_friendly(me.side, me.eid, t, me.g()).is_some() {
                         c.gain_gold(me.side, 3 * me.g());
                     }
-                }),
+                })),
                 ..E
             },
         ),
@@ -463,14 +454,7 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
 /// Keywords that transfer as "Bonus Keywords".
 pub fn bonus_keywords(kw: Kw) -> Kw {
     let mut out = Kw::NONE;
-    for k in [
-        Kw::TAUNT,
-        Kw::DIVINE_SHIELD,
-        Kw::WINDFURY,
-        Kw::REBORN,
-        Kw::VENOMOUS,
-        Kw::STEALTH,
-    ] {
+    for k in BONUS_KWS {
         if kw.has(k) {
             out.set(k);
         }

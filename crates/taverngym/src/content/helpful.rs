@@ -65,6 +65,16 @@ fn take_source(c: &mut Ctx, side: Side) -> bool {
         m.counter -= 1;
         return true;
     }
+    // Timewarped Wisdomball (Patch 37.2): "Your Refreshes this turn will occasionally be helpful."
+    let tw_ball = cid("BG37_Giant_887");
+    let tw_uses = c.turn_data(side, tw_ball);
+    if tw_uses > 0 {
+        if tw_uses == 1 {
+            c.set_turn_data(side, tw_ball, 2);
+            return true;
+        }
+        return c.g.rng.below(2) == 0;
+    }
     if c.player_ref(side).is_some_and(|p| p.has_reward(WONDROUS)) {
         let wondrous = cid(WONDROUS);
         if c.card_data(side, wondrous) == 0 {

@@ -637,10 +637,13 @@ fn futurefin_and_stone_age_slab_saturate_stats_instead_of_wrapping() {
             let mut g = game(13301);
             board(&mut g, 0, &[if golden { "BG34_950_G" } else { "BG34_950" }]);
             stock(&mut g, "BG36_345", Some((a, a)));
+            // Patch 37.2: Stone Age Slab is Activate (0) -> +20/+20 x2 (+40/+40 x3 golden).
+            g.apply(0, Action::Activate(0)).unwrap();
             g.apply(0, Action::Buy(0)).unwrap();
             let m = g.players[0].hand[0].item.as_minion().unwrap();
-            let expected =
-                ((i64::from(a) + 20) * if golden { 3 } else { 2 }).min(i64::from(i32::MAX)) as i32;
+            let add = if golden { 40 } else { 20 };
+            let mult = if golden { 3 } else { 2 };
+            let expected = ((i64::from(a) + add) * mult).min(i64::from(i32::MAX)) as i32;
             assert_eq!((m.atk, m.max_hp), (expected, expected));
         }
     }

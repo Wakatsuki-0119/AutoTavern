@@ -114,6 +114,8 @@ pub enum Event {
     Discarded {
         side: Side,
         card: CardId,
+        /// If a minion was discarded: its (atk, max_hp, kw) at discard time.
+        minion: Option<(i32, i32, Kw)>,
     },
     Magnetized {
         side: Side,
@@ -167,6 +169,24 @@ pub enum Event {
         card: CardId,
         eid: EntityId,
     },
+    /// A friendly minion gained one or more Bonus Keywords (Patch 37.2).
+    BonusKeywordGained {
+        side: Side,
+        eid: EntityId,
+        kw: Kw,
+    },
+    /// A minion summon overflowed a full warband ("excess minion", Patch 37.2).
+    SummonOverflow {
+        side: Side,
+        card: CardId,
+        races: Races,
+    },
+    /// A friendly Divine Shield prevented damage (Timewarped Hardlight, Patch 37.2).
+    ShieldPrevented {
+        side: Side,
+        eid: EntityId,
+        amount: i32,
+    },
 }
 
 /// Bit per event kind; scripts declare which kinds they listen to.
@@ -196,6 +216,9 @@ pub mod ev {
     pub const CONSUMED: u32 = 1 << 22;
     pub const DISCOVERED: u32 = 1 << 23;
     pub const ATTACK_DONE: u32 = 1 << 24;
+    pub const BONUS_KEYWORD_GAINED: u32 = 1 << 25;
+    pub const SUMMON_OVERFLOW: u32 = 1 << 26;
+    pub const SHIELD_PREVENTED: u32 = 1 << 27;
 }
 
 impl Event {
@@ -226,6 +249,9 @@ impl Event {
             Event::Consumed { .. } => ev::CONSUMED,
             Event::Discovered { .. } => ev::DISCOVERED,
             Event::AttackDone { .. } => ev::ATTACK_DONE,
+            Event::BonusKeywordGained { .. } => ev::BONUS_KEYWORD_GAINED,
+            Event::SummonOverflow { .. } => ev::SUMMON_OVERFLOW,
+            Event::ShieldPrevented { .. } => ev::SHIELD_PREVENTED,
         }
     }
 
@@ -256,7 +282,10 @@ impl Event {
             | Event::GemPlayed { side, .. }
             | Event::Consumed { side, .. }
             | Event::Discovered { side, .. }
-            | Event::AttackDone { side, .. } => side,
+            | Event::AttackDone { side, .. }
+            | Event::BonusKeywordGained { side, .. }
+            | Event::SummonOverflow { side, .. }
+            | Event::ShieldPrevented { side, .. } => side,
         }
     }
 }

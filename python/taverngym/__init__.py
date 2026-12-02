@@ -1,4 +1,4 @@
-"""TavernGym: a Hearthstone Battlegrounds (37.0.2.256589) solo-mode simulator with a
+"""TavernGym: a Hearthstone Battlegrounds (Patch 37.2) solo-mode simulator with a
 reinforcement-learning interface.
 
 - `Game`: one eight-player game, every seat driven explicitly.
@@ -14,6 +14,8 @@ try:
     from taverngym._core import (
         N_ACTIONS,
         N_CARDS,
+        OBS2_CARDS,
+        OBS2_FLOATS,
         OBS_CARDS,
         OBS_FLOATS,
         Game,
@@ -21,10 +23,12 @@ try:
         action_name,
         card_info,
         card_static,
+        card_static_v2,
         catalog_json,
         default_config_json,
         game_version,
         layout,
+        obs2_blocks,
         run_bot_games,
         server_rules_version,
         version,
@@ -74,6 +78,8 @@ from taverngym.env import BattlegroundsEnv  # noqa: E402
 __all__ = [
     "N_ACTIONS",
     "N_CARDS",
+    "OBS2_CARDS",
+    "OBS2_FLOATS",
     "OBS_CARDS",
     "OBS_FLOATS",
     "REPO_ROOT",
@@ -86,10 +92,12 @@ __all__ = [
     "build_is_current",
     "card_info",
     "card_static",
+    "card_static_v2",
     "catalog_json",
     "default_config_json",
     "game_version",
     "layout",
+    "obs2_blocks",
     "run_bot_games",
     "server_rules_version",
     "source_hash",

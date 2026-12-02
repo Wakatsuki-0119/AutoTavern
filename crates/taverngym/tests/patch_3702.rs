@@ -327,9 +327,10 @@ fn nellies_real_discover_buffs_hooktusk_itself_without_creating_a_hand_card() {
     ));
     g.apply(0, Action::Choose(0)).unwrap();
     assert!(g.players[0].hand.is_empty());
+    // Patch 37.2: Hooktusk buffs OTHER Pirates +2/+2 (improved by golden minions played), not itself.
     assert_eq!(
         (g.players[0].board[1].atk, g.players[0].board[1].hp),
-        (before.0 + 3, before.1 + 3)
+        before
     );
     assert_eq!(
         g.with_recruit(0, |c| c.turn_data(0, cid("BG30_MagicItem_801"))),

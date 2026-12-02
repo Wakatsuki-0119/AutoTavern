@@ -1,5 +1,9 @@
 # Timewarp
 
+37.2 enables the global Minor (turn 6) and Major (turn 9) visits by default.
+See the [37.2 patch notes](PATCH_37.2.md) for the current card pool, Eternus, and updated
+assumptions. The older sources and pool descriptions below document the upstream baseline.
+
 The Timewarped Tavern is the global system of patch 34.2: on a visit, a player buys Timewarped
 cards with Chronum instead of Gold. The rules follow the official patch notes 34.2 and the
 Battlegrounds Developer Insight of 2025-12-01 (official forum topic 154893); card data comes from
@@ -8,10 +12,9 @@ client 36.6.3.253932. Where those sources are silent, the simulator makes its ow
 
 ## When a visit happens
 
-- The global system is off by default (`timewarp_enabled = false`): the global systems of 36.6.3
-  are trinkets and Dark Gifts. When it is on, every player visits the Minor Timewarp on turn 6
-  and the Major Timewarp on turn 9 (`timewarp_turns`, default `[6, 9]`).
-- Two heroes visit whatever the setting (extra visits when the system is on): Morchie (Warped
+- In 37.2, `timewarp_enabled = true` by default. The `timewarp_turns` setting defaults to
+  `[6, 9]` for the Minor and Major visits. Global trinket and Dark Gift unlocks are disabled.
+- In the upstream baseline, two heroes visit whatever the setting (extra visits when the system is on): Morchie (Warped
   Conflux: "On Turn 5, visit the Minor Timewarp") and Murozond, Unbounded (Alternate Timeline:
   "On Turn 8, visit the Major Timewarp"). A player who gains one of these Hero Powers later still
   visits on that turn, or not at all if that turn has already started (assumption).
@@ -108,7 +111,7 @@ for the next. `DebugCmd::OpenTimewarp { p, major }` (`src/debug.rs`) forces a vi
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `timewarp_enabled` | `false` | Every player visits on `timewarp_turns` |
+| `timewarp_enabled` | `true` | Every player visits on `timewarp_turns` |
 | `timewarp_turns` | `[6, 9]` | Turns of the Minor and Major visits |
 | `timewarp_chronum` | `2` | Chronum received at each visit |
 | `timewarp_type_min` | `[2, 3]` | Minions needed to be "in" a type (Minor, Major) |

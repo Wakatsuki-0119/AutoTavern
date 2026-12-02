@@ -23,7 +23,7 @@ const INVESTMENT: &str = "BG34_Treasure_300";
 
 /// Timewarp "Power of X" spells (a second Hero Power; Minor Timewarp only).
 fn is_power(d: &CardDef) -> bool {
-    d.id.starts_with("BG34_HeroPowerSpell_")
+    d.id.starts_with("BG34_HeroPowerSpell_") || d.id.starts_with("BG37_HeroPowerSpell_")
 }
 
 /// Card-specific offer conditions (Developer Insight).
@@ -367,7 +367,14 @@ fn bought_inner(c: &mut Ctx, side: Side, item: Item) {
     let card = item.card();
     let name = &db().get(card).name;
     c.g.log(|| format!("p{p} takes {name} from the Timewarp"));
-    if !matches!(item, Item::Minion(_))
+    // Patch 37.2 Eternus (Dawn of the Infinite): on Turn 1, cards bought in the Major Timewarp
+    // are locked in hand until the player has spent 45 Gold.
+    let eternus_t1 = c.g.turn == 1
+        && c.g.players[p]
+            .power_cards()
+            .any(|hp| db().get(hp).id == "BG37_HERO_301p");
+    if !eternus_t1
+        && !matches!(item, Item::Minion(_))
         && script(card).is_some_and(|s| s.has_flag(flag::CAST_ON_BUY))
     {
         c.cast_spell(side, card, 0, 0, 0);
@@ -377,8 +384,10 @@ fn bought_inner(c: &mut Ctx, side: Side, item: Item) {
         c.add_timewarp_purchase(side, item);
     } else if c.g.players[p].hand.len() >= c.g.cfg.hand_size {
         c.g.players[p].hand_queue.push(item);
-    } else {
-        c.add_to_hand(side, item);
+    } else if let Some(hid) = c.add_to_hand(side, item)
+        && eternus_t1
+    {
+        hold_in_hand(c, side, hid, 45);
     }
 }
 

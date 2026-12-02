@@ -476,7 +476,7 @@ pub fn implemented(c: CardId) -> bool {
     static CACHE: OnceLock<Vec<bool>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| {
         (0..db().len())
-            .map(|i| implemented_uncached(CardId(i as u16)))
+            .map(|i| implemented_uncached(CardId(i as u32)))
             .collect()
     });
     cache.get(c.idx()).copied().unwrap_or(false)
@@ -500,6 +500,7 @@ fn implemented_uncached(c: CardId) -> bool {
         .replace("Venomous", "")
         .replace("Stealth", "")
         .replace("Magnetic", "")
+        .replace("Resilient", "")
         .replace([',', '.', ' '], "");
     stripped.is_empty()
 }

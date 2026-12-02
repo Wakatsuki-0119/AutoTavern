@@ -4,12 +4,11 @@ import taverngym
 
 
 def test_versions_match_card_data():
-    # The card table uses the pinned 37.0.2 client data and server overlay
-    # (tools/overlays/37.0.2.json).
+    # The card table uses Patch 37.2 client data and server rules.
     root = taverngym.REPO_ROOT
-    meta = json.loads((root / "tools" / "overlays" / "37.0.2.json").read_text())["meta"]
-    assert taverngym.game_version() == meta["client_version"] == "37.0.2.256589"
-    assert taverngym.server_rules_version() == meta["server_patch"]
+    meta = json.loads((root / "crates" / "taverngym" / "data" / "cards.json").read_text(encoding="utf-8"))["meta"]
+    assert taverngym.game_version() == meta["client_version"]
+    assert taverngym.server_rules_version() == meta["server_patch"] == "37.2"
     assert taverngym.version()
 
 

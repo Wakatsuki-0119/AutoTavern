@@ -77,7 +77,13 @@ fn get_choose_one(c: &mut Ctx, side: Side, n: usize) {
 /// Discover (3 options) minions from `cands`, each with a fitting Dark Gift (`gifted_options`);
 /// `golden` makes them Golden without a Triple Reward. Dark Paradox is only an option for
 /// Maldraxxus Dagger, which copies a friendly minion (`recruit::gift_discoverable`).
-fn discover_gifted(c: &mut Ctx, side: Side, source: CardId, cands: Vec<CardId>, golden: bool) {
+pub(super) fn discover_gifted(
+    c: &mut Ctx,
+    side: Side,
+    source: CardId,
+    cands: Vec<CardId>,
+    golden: bool,
+) {
     let turn = c.g.turn;
     let dagger = db().get(source).id == "BG36_MagicItem_370";
     let cands: Vec<CardId> = cands
@@ -107,7 +113,7 @@ fn maldraxxus_dagger(c: &mut Ctx, me: Me) {
 }
 
 /// Pool minions (in the lobby, copies left) matching `f`.
-fn pool_where(c: &Ctx, f: impl Fn(&CardDef) -> bool) -> Vec<CardId> {
+pub(super) fn pool_where(c: &Ctx, f: impl Fn(&CardDef) -> bool) -> Vec<CardId> {
     c.g.universe
         .iter()
         .copied()
@@ -764,6 +770,6 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
 fn factory_copy(c: &mut Ctx, me: Me) {
     let v = c.card_data(me.side, me.card);
     if v > 0 {
-        c.give_card(me.side, CardId(v as u16));
+        c.give_card(me.side, CardId(v as u32));
     }
 }

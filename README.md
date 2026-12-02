@@ -37,27 +37,24 @@ judgment against a fixed set of tasks.
 | [TavernGym](docs/TAVERNGYM.md) | [TavernBench](docs/TAVERNBENCH.md) |
 | :--- | :--- |
 | A deterministic simulator for complete eight-player games. | A benchmark for reasoning about game decisions and rules. |
-| Game content from patch 37.0.2, with [content coverage](docs/CONTENT.md). | 960 tasks in 40 scenarios across eight categories. |
+| Game content from patch 37.2, with [content coverage](docs/CONTENT.md). | 960 tasks in 40 scenarios across eight categories. |
 | Rust engine, Python bindings, single-seat and batched environments. | Prompts, labels, saved states, model answers, scoring and tool-use evaluation. |
 
-This is the code and data release for [*Build, Don't Play: Self-Improving LLM Research Agents
+This 37.2 simulator snapshot builds on the code and data release for [*Build, Don't Play: Self-Improving LLM Research Agents
 Develop a Hearthstone Battlegrounds AI That Rivals Top Players*](https://arxiv.org/abs/2610.33845v1),
 by Changlian Ma and Limin Wang, Nanjing University and Shanghai AI Laboratory.
 
 The release includes TavernGym and TavernBench. The trained TavernAgent, its weights and
 training code, and the benchmark item generators are not included.
 
-TavernGym now targets **37.0.2**; see the [patch notes](docs/PATCH_37.0.2.md).
+TavernGym targets **37.2 (Season 15: Warped Empire)**; see the [patch notes](docs/PATCH_37.2.md).
 TavernBench keeps the paper's **36.6.3** tasks, labels, saved states and results unchanged.
-Use the `v1.0.0` release for historical simulator-based reproduction; running the tool-use
-harness with the current engine applies 37.0.2 rules.
+The historical saved states cannot be loaded by 37.2; use the upstream `v1.0.0` release
+for simulator and tool-use reproduction.
 
 ## Quick start
 
-```bash
-git clone https://github.com/MCG-NJU/AutoTavern.git
-cd AutoTavern
-```
+From the root of the 37.2 checkout or extracted source archive:
 
 ### Run a game
 
@@ -98,7 +95,7 @@ simulator build, model access or API key is required.
 
 ## TavernGym
 
-TavernGym reproduces solo Battlegrounds for client **37.0.2.256589**, server rules **37.0.2**.
+TavernGym reproduces solo Battlegrounds for client **37.2.0.258741**, server rules **37.2**.
 It exposes the player-visible state, an exact legal action mask, and seeded save and restore.
 
 | Interface | Use it for |
@@ -107,8 +104,9 @@ It exposes the player-visible state, an exact legal action mask, and seeded save
 | `BattlegroundsEnv` | Connect one learning seat against seven scripted bots. |
 | `BatchEnv` | Step many games together, with any set of controlled seats, including self-play. |
 
-The learning interface provides 245 discrete actions, 3,227 numeric features and 124 card
-indices per observation. Rules and lobby settings can be configured explicitly.
+The learning interface has 245 discrete actions. The default observation has 3,317 numeric
+features and 124 card indices; the optional v2 observation has 4,137 features and 447 indices.
+The card vocabulary has 4,287 entries, including index 0 for empty slots.
 
 [Environment guide](docs/TAVERNGYM.md) · [Architecture](docs/ARCHITECTURE.md) ·
 [Implemented cards](docs/CONTENT.md) · [Timewarp rules](docs/TIMEWARP.md)
@@ -150,7 +148,7 @@ pip install ".[bench]"
 | [TavernBench](docs/TAVERNBENCH.md) | Dataset layout, labels, scoring, model runners, tool use and reproduction notes. |
 | [Architecture](docs/ARCHITECTURE.md) | Engine structure, interfaces and how the components fit together. |
 | [Content coverage](docs/CONTENT.md) | Implemented minions, heroes, spells, trinkets and other game objects. |
-| [Timewarp](docs/TIMEWARP.md) | The Timewarped Tavern (off by default in 37.0.2; two heroes still visit it). |
+| [Timewarp](docs/TIMEWARP.md) | The Timewarped Tavern (on by default in 37.2). |
 
 For development, run `pip install -e ".[test]"` and `pytest`. The Rust crate also works on its
 own with `cargo test --release`.

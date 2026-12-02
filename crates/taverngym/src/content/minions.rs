@@ -818,10 +818,11 @@ fn shown_baller(c: &Ctx, sh: &crate::script::Shown) -> Vec<i32> {
 }
 
 fn surfing_sylvar(c: &mut Ctx, me: Me) {
+    // Patch 37.2: +2 (+4) Attack to adjacent minions, repeating for each Golden minion.
     let goldens = c.boards[me.side].iter().filter(|m| m.golden).count() as i32;
     for _ in 0..(1 + goldens) {
         for n in c.neighbors(me.eid) {
-            c.buff(n, me.g(), 0);
+            c.buff(n, 2 * me.g(), 0);
         }
     }
 }
@@ -960,17 +961,14 @@ fn cutthroat_kthir(c: &mut Ctx, me: Me, e: &Event) {
 
 // ---------------------------------------------------------------------- tier 5
 
-/// Goldrinn: Beasts have +7/+7 until next turn -- in combat a combat-wide aura, so Beasts summoned
-/// later get it too (33.2.2 wording "rest of this combat").
+/// Goldrinn (Patch 37.2, Tier 6 5/5): Deathrattle: Your Beasts have +5/+5 (+10/+10) this game
+/// (wherever they are).
 fn goldrinn(c: &mut Ctx, me: Me) {
-    let k = 7 * me.g();
-    if c.combat {
-        c.cs[me.side].beast_atk_aura += k;
-        c.cs[me.side].beast_hp_aura += k;
-    }
-    for e in c.friendly_where(me.side, |m| m.is(Races::BEAST)) {
-        c.buff_temp(e, k, k);
-    }
+    let k = 5 * me.g();
+    c.bump_player_stat(me.side, |st| {
+        st.beast_atk = st.beast_atk.saturating_add(k);
+        st.beast_hp = st.beast_hp.saturating_add(k);
+    });
 }
 
 fn ghastcoiler(c: &mut Ctx, me: Me) {

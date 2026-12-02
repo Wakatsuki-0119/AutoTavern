@@ -414,6 +414,9 @@ fn the_action_cap_can_differ_by_turn() {
 #[test]
 fn dark_gift_offers_distinct_gifts() {
     let mut g = game(13);
+    // Patch 37.2 disables global Dark Gifts by default; opt in to verify gift distinctness.
+    g.cfg.dark_gift_unlock_turn = 3;
+    g.cfg.dark_gift_uses = 3;
     // Fast-forward to turn 3 with bots.
     while g.turn < 3 {
         for p in 0..8 {
@@ -669,7 +672,10 @@ fn pool_tag_rule_excludes_rot_hide_gnoll_by_default() {
         .iter()
         .filter(|c| c.pools.minion && c.pool_tag <= 1)
         .count();
-    assert_eq!(eligible, 244, "245 bundle candidates minus Rot Hide Gnoll");
+    assert_eq!(
+        eligible, 238,
+        "239 Patch 37.2.0.258741 candidates minus Rot Hide Gnoll"
+    );
     let excl = RulesConfig {
         excluded_cards: vec!["BG25_001".into()],
         ..RulesConfig::default()
@@ -978,6 +984,8 @@ fn this_game_refresh_effects_stack_and_fire_on_refresh() {
     assert_eq!(g.players[0].effects[0].stacks, 2);
     g.players[0].gold = 10;
     g.players[0].free_refreshes = 0;
+    // Refresh once first so the pinned hero's shop size matches normal Tavern size.
+    g.with_recruit(0, |c| c.refresh_shop(0));
     let before_draw = g.players[0].shop.len();
     g.apply(0, Action::Refresh).unwrap();
     assert_eq!(g.players[0].shop.len(), before_draw);
@@ -1874,7 +1882,8 @@ fn lurking_leviathan_improves_permanently() {
     let mut g = game(124);
     g.cfg.triple_copies = 99;
     set_board(&mut g, 0, &["BG35_602"]);
-    for (k, expect) in [(0, 4 + 3), (1, 4 + 6)] {
+    // Patch 37.2: Lurking Leviathan gives +2 Attack and improves permanently (+2, then +4).
+    for (k, expect) in [(0, 4 + 2), (1, 4 + 4)] {
         give(&mut g, 0, "BG26_800"); // Manasaber 4/1 Beast
         play_last(&mut g, 0);
         assert_eq!(g.players[0].board[k + 1].atk, expect);
@@ -1992,9 +2001,10 @@ fn wildfire_deals_excess_damage() {
         let (att, def) = (a[0].eid, b[1].eid);
         let mut ctx = taverngym::engine::Ctx::new(&mut g, [a, b], [Some(0), Some(1)], true);
         taverngym::combat::do_attack(&mut ctx, 0, att, def);
+        // Patch 37.2: Lurking Leviathan (BG35_602) is 3/8 (was 3/9).
         let hurt = ctx.boards[1]
             .iter()
-            .filter(|m| m.atk == 3 && m.hp < 9)
+            .filter(|m| m.atk == 3 && m.hp < 8)
             .count();
         let excess = if golden == "BGS_126" { 6 - 1 } else { 12 - 1 };
         assert_eq!(hurt, hit);
@@ -2002,7 +2012,7 @@ fn wildfire_deals_excess_damage() {
             ctx.boards[1]
                 .iter()
                 .filter(|m| m.atk == 3)
-                .all(|m| m.hp == 9 || m.hp == 9 - excess)
+                .all(|m| m.hp == 8 || m.hp == 8 - excess)
         );
     }
 }
@@ -2063,8 +2073,9 @@ fn spark_snapper_and_utility_drone() {
     let mut g = game(141);
     g.cfg.triple_copies = 99;
     set_board(&mut g, 0, &["BG36_851", "BG26_152"]); // Spark Snapper, Utility Drone
-    for expect in [(2 + 2, 1 + 2), (2 + 4, 1 + 4)] {
-        give(&mut g, 0, "BG36_854"); // Rescue Bot 2/1 Mech
+    // Patch 37.2: Rescue Bot (BG36_854) is 4/1 (was 2/1).
+    for expect in [(4 + 2, 1 + 2), (4 + 4, 1 + 4)] {
+        give(&mut g, 0, "BG36_854"); // Rescue Bot 4/1 Mech
         play_last(&mut g, 0);
         let m = g.players[0].board.last().unwrap();
         assert_eq!((m.atk, m.hp), expect);
@@ -2105,13 +2116,14 @@ fn bonus_keyword_counting_murlocs() {
 fn shamanic_tidecaller_buffs_hand_and_board_murlocs() {
     let mut g = game(151);
     g.cfg.triple_copies = 99;
-    set_board(&mut g, 0, &["BG36_704", "BG32_860"]); // Tidecaller, Shoalfin Mystic 4/4
+    // Patch 37.2: Shoalfin Mystic (BG32_860) is 3/3 (was 4/4).
+    set_board(&mut g, 0, &["BG36_704", "BG32_860"]); // Tidecaller, Shoalfin Mystic 3/3
     give(&mut g, 0, "BG32_860"); // Mystic in hand
     give(&mut g, 0, "BG28_897"); // Banana on the board Mystic
     cast_on(&mut g, 0, 1);
-    assert_eq!(stats(&g, 0)[1], (4 + 2 + 3, 4 + 2 + 4));
+    assert_eq!(stats(&g, 0)[1], (3 + 2 + 3, 3 + 2 + 4));
     let h = g.players[0].hand[0].item.as_minion().unwrap();
-    assert_eq!((h.atk, h.hp), (7, 8));
+    assert_eq!((h.atk, h.hp), (6, 7));
 }
 
 #[test]
@@ -2123,7 +2135,7 @@ fn a_lone_magicfin_apprentice_has_no_target_for_its_taught_spell() {
     g.players[0].shop.clear();
     set_board(&mut g, 0, &[]);
     let mut a = minion(&mut g, 0, "BG33_890t");
-    a.counter = i32::from(cid("BG28_897").0) + 1; // taught Banana (CardId + 1)
+    a.counter = cid("BG28_897").0 as i32 + 1; // taught Banana (CardId + 1)
     g.with_recruit(0, |c| c.add_to_hand(0, Item::Minion(a)));
     play_last(&mut g, 0);
     assert!(
@@ -2195,6 +2207,7 @@ fn golden_pirates() {
         combined: false,
         held: false,
         held_gold: 0,
+        spell_bonus: 0,
     });
     play_last(&mut g, 0); // play the golden Laureate
     let x = g.players[0].hand[0].item.as_minion().unwrap();
@@ -2226,8 +2239,8 @@ fn greedy_conniver_and_hooktusk_discover() {
     assert!(options.iter().all(|o| db().get(o.card()).pools.tier7));
     let before = stats(&g, 0)[1];
     g.apply(0, Action::Choose(0)).unwrap();
-    // Hooktusk: other Pirates +1/+1 x (1 + Golden played = 0).
-    assert_eq!(stats(&g, 0)[1], (before.0 + 1, before.1 + 1));
+    // Patch 37.2: Hooktusk buffs other Pirates +2/+2 x (1 + Golden played = 0).
+    assert_eq!(stats(&g, 0)[1], (before.0 + 2, before.1 + 2));
 }
 
 #[test]
@@ -2239,7 +2252,8 @@ fn malchezaar_refreshes_cost_health_and_soul_rewinder_rewinds() {
     assert!(g.legal_mask(0)[Action::Refresh.encode()]);
     g.apply(0, Action::Refresh).unwrap();
     assert_eq!(g.players[0].health + g.players[0].armor, hp + armor - 1);
-    assert_eq!(stats(&g, 0)[1], (8, 8), "Tichondrius: Demons +4/+4");
+    // Patch 37.2: Tichondrius is 4/8 and gives Demons +2/+2 (improving at EOT).
+    assert_eq!(stats(&g, 0)[1], (6, 10), "Tichondrius: Demons +2/+2");
     // With Soul Rewinder the damage is rewound (once, however many rewinders).
     set_board(&mut g, 0, &["BG26_524", "BG26_174", "BG26_174"]);
     let (hp, armor) = (g.players[0].health, g.players[0].armor);
@@ -2334,8 +2348,8 @@ fn devolitionist_hits_highest_health_after_attacking() {
     taverngym::combat::do_attack(&mut ctx, 0, att, def);
     assert_eq!(
         ctx.boards[1][1].hp,
-        9 - 4,
-        "Leviathan (highest Health) took 4"
+        8 - 4,
+        "Leviathan (3/8 in 37.2, highest Health) took 4"
     );
 }
 
@@ -2363,9 +2377,10 @@ fn discard_and_tea_set_aberrations() {
         (2, 2)
     );
     let d = g.players[0].deity.as_ref().unwrap();
+    // Patch 37.2: Harbinger Aph'lass gives +1/+1 and improves by +1/+1 -> (1+2, 1+2) = (3, 3).
     assert_eq!(
         (d.atk, d.hp),
-        (2 + 4, 1 + 2),
+        (1 + 2, 1 + 2),
         "Aph'lass improves by the base"
     );
     // Misplaced Tea Set: one minion per type.
@@ -2382,6 +2397,8 @@ fn stone_age_slab_and_beatboxer() {
     g.cfg.triple_copies = 99;
     g.players[0].gold = 20;
     set_board(&mut g, 0, &["BG34_950"]);
+    // Patch 37.2: Stone Age Slab is Activate (0): give the next minion you buy this turn +20/+20 and double.
+    g.apply(0, Action::Activate(0)).unwrap();
     for k in 0..2 {
         let slot = g.players[0]
             .shop
@@ -2402,11 +2419,11 @@ fn stone_age_slab_and_beatboxer() {
         }
     }
     // Polarizing Beatboxer: a Magnetization to another minion also Magnetizes to it.
-    set_board(&mut g, 0, &["BG26_149", "BG36_854"]); // Beatboxer 5/10, Rescue Bot 2/1
+    set_board(&mut g, 0, &["BG26_149", "BG36_854"]); // Beatboxer 5/10, Rescue Bot 4/1 in 37.2
     give(&mut g, 0, "BG35_341"); // Enchanted Sentinel 3/5
     let hand = g.players[0].hand.len() - 1;
     g.apply(0, Action::Magnetize { hand, board: 1 }).unwrap();
-    assert_eq!(stats(&g, 0), vec![(8, 15), (5, 6)]);
+    assert_eq!(stats(&g, 0), vec![(8, 15), (7, 6)]);
 }
 
 #[test]
@@ -3081,18 +3098,11 @@ fn hero_offer_policy() {
                 _ => vec![],
             })
             .collect();
-        // Drest'agath is an Aberration-subset hero (tag 4757): guaranteed only when the
-        // lobby has Aberrations.
-        let aberrations = g
-            .lobby_races
-            .intersects(taverngym::types::Races::ABERRATION);
-        for (id, want) in [
-            ("BG36_HERO_000", usize::from(aberrations)),
-            (
-                "BG36_HERO_002",
-                usize::from(g.lobby_races.intersects(Races::UNDEAD)),
-            ),
-        ] {
+        // Patch 37.2: Eternus (BG37_HERO_301) and Vanessa (BG37_HERO_300, Murloc/Pirate/Elemental)
+        // are guaranteed heroes when their associated minion types are in the lobby.
+        for id in ["BG37_HERO_301", "BG37_HERO_300"] {
+            let assoc = db().get(cid(id)).assoc;
+            let want = usize::from(assoc.is_none() || assoc.intersects(g.lobby_races));
             assert_eq!(
                 offered.iter().filter(|h| **h == cid(id)).count(),
                 want,
@@ -3747,14 +3757,14 @@ fn stat_and_aura_trinkets() {
     g.players[0].hand.clear();
     g.apply(0, Action::EndTurn).unwrap();
     assert_eq!(g.players[0].board[0].atk, a + 14);
-    // Training Certificate: SoC doubles the two lowest-Attack minions.
+    // Training Certificate: SoC doubles the two lowest-Attack minions (Leviathan is 3/8 in 37.2).
     let mut g = game(434);
     buy_trinket(&mut g, 0, "BG30_MagicItem_962");
-    set_board(&mut g, 0, &["BG26_174", "BG36_345", "BG35_602"]); // 4/2, 3/3, 3/9
+    set_board(&mut g, 0, &["BG26_174", "BG36_345", "BG35_602"]); // 4/2, 3/3, 3/8
     let mut c = combat_ctx(&mut g);
     c.run_player_hook(0, |s| s.start_of_combat, "soc");
     let stats: Vec<(i32, i32)> = c.boards[0].iter().map(|m| (m.atk, m.hp)).collect();
-    assert_eq!(stats, vec![(4, 2), (6, 6), (6, 18)]);
+    assert_eq!(stats, vec![(4, 2), (6, 6), (6, 16)]);
 }
 
 #[test]
@@ -4114,13 +4124,14 @@ fn remaining_dark_gifts_and_stages() {
     m.gift_data = 1; // offered on turn 4
     g.players[0].board = vec![m];
     g.apply(0, Action::EndTurn).unwrap();
+    // Lurking Leviathan is 3/8 in Patch 37.2.
     assert_eq!(
         (g.players[0].board[0].atk, g.players[0].board[0].hp),
-        (3 + 2, 9 + 3)
+        (3 + 2, 8 + 3)
     );
     end_turn_all(&mut g);
     let b = &g.players[0].board[0];
-    assert_eq!((b.atk, b.max_hp), (3 + 4, 9 + 6), "EOT, then SoT again");
+    assert_eq!((b.atk, b.max_hp), (3 + 4, 8 + 6), "EOT, then SoT again");
     // Polarization: a random Mech is Magnetized at the end of the turn.
     let mut g = (481..600)
         .map(game)
@@ -4161,7 +4172,7 @@ fn remaining_dark_gifts_and_stages() {
     drop(c);
     assert_eq!(
         (g.players[0].board[0].atk, g.players[0].board[0].hp),
-        (3 + 2, 9 + 2)
+        (3 + 2, 8 + 2)
     );
 }
 
@@ -4211,6 +4222,9 @@ fn dark_gift_compatibility() {
     // Every button offer: different gifts, each fitting its minion.
     for seed in 0..30 {
         let mut g = game(500 + seed);
+        // Patch 37.2 disables global Dark Gifts by default; opt in to verify compatibility.
+        g.cfg.dark_gift_unlock_turn = 3;
+        g.cfg.dark_gift_uses = 3;
         g.turn = 3 + (seed as u32 % 8);
         g.players[0].gold = 10;
         g.apply(0, Action::DarkGift).unwrap();
@@ -4253,13 +4267,15 @@ fn dark_gift_compatibility() {
     });
     g.apply(0, Action::Choose(0)).unwrap();
     let h = g.players[0].hand[0].item.as_minion().unwrap();
-    assert_eq!((h.atk, h.hp), (3 + 5, 9 + 5));
+    // Lurking Leviathan is 3/8 in Patch 37.2 -> +5/+5 = 8/13.
+    assert_eq!((h.atk, h.hp), (3 + 5, 8 + 5));
 }
 
 #[test]
 fn m1_generated_minions_use_the_pool() {
     let mut g = game(600);
-    let card = cid("BG36_345");
+    // Pick a neutral/in-lobby minion that is in the active 37.2 pool.
+    let card = g.universe[0];
     let before = g.pool.get(card);
     g.players[0].hand.clear();
     g.with_recruit(0, |c| {
@@ -4404,7 +4420,8 @@ fn m8_copies_keep_the_minion_as_it_is() {
         .filter_map(|h| h.item.as_minion())
         .map(|m| (m.atk, m.hp))
         .collect();
-    assert_eq!(stats, vec![(8, 14), (8, 14)], "Double Vision: a full copy");
+    // Lurking Leviathan is 3/8 in Patch 37.2 -> +5/+5 = 8/13.
+    assert_eq!(stats, vec![(8, 13), (8, 13)], "Double Vision: a full copy");
 }
 
 #[test]
@@ -4606,6 +4623,8 @@ fn n3_summons_left_of_the_attacker_wait() {
 
 #[test]
 fn n7_cleave_carries_venomous_and_n6_damage_triggers_wait() {
+    // Patch 37.2 official bug fix: Cleave + Venomous NO LONGER kills adjacent minions.
+    // Only the primary defender dies to Venomous; adjacent targets take attack damage only.
     let mut g = game(802);
     set_board(&mut g, 0, &["BG36_345"]);
     set_board(&mut g, 1, &["BG35_602", "BG35_602", "BG35_602"]);
@@ -4616,7 +4635,12 @@ fn n7_cleave_carries_venomous_and_n6_damage_triggers_wait() {
     let d = c.boards[1][1].eid;
     taverngym::combat::do_attack(&mut c, 0, a, d);
     c.resolve_deaths();
-    assert!(c.boards[1].is_empty(), "all three hits were Venomous");
+    assert_eq!(
+        c.boards[1].len(),
+        2,
+        "only the primary target dies to Venomous in 37.2; adjacent 3/8s survive at 3/5"
+    );
+    assert!(c.boards[1].iter().all(|m| m.hp == 8 - 3));
 }
 
 #[test]
@@ -5227,13 +5251,8 @@ fn lobby_without_forced_aberrations() {
             .intersects(taverngym::types::Races::ABERRATION)
         {
             without += 1;
-            assert_eq!(
-                g.universe
-                    .iter()
-                    .filter(|c| db().get(**c).id.starts_with("BG36_360t"))
-                    .count(),
-                1
-            );
+            // Dark Paradox rotated out in Patch 37.2.
+            assert!(g.paradox.is_none());
         }
     }
     assert!(without > 0);
@@ -5516,7 +5535,7 @@ fn upgrades_are_not_tavern_spells() {
 
 #[test]
 fn goldrinn_and_holy_vanguard_in_combat() {
-    // BGS_018: Beasts summoned after Goldrinn's Deathrattle still get +7/+7.
+    // Patch 37.2: BGS_018 Goldrinn gives Beasts +5/+5 this game (wherever they are).
     let mut g = game(794);
     set_board(&mut g, 0, &["BGS_018"]);
     let mut c = combat_ctx(&mut g);
@@ -5525,7 +5544,7 @@ fn goldrinn_and_holy_vanguard_in_combat() {
     c.resolve_deaths();
     let late = c.new_minion(0, cid("BG36_200"));
     let e = c.summon(0, 0, late).unwrap();
-    assert_eq!((c.minion(e).unwrap().atk, c.minion(e).unwrap().hp), (8, 11));
+    assert_eq!((c.minion(e).unwrap().atk, c.minion(e).unwrap().hp), (6, 9));
     drop(c);
     // A Holy Vanguard summoned mid-combat at <= 15 Health gets +30/+30 once.
     let mut g = game(795);
@@ -5655,6 +5674,7 @@ fn demon_card_rules() {
         combined: false,
         held: false,
         held_gold: 0,
+        spell_bonus: 0,
     });
     g.apply(0, Action::Play { hand: 0, pos: 0 }).unwrap();
     assert!(g.players[0].pending.is_empty());
@@ -6310,19 +6330,19 @@ fn patch_37_0_2_data_and_defaults() {
     let d = db();
     assert_eq!(d.get(cid("BGFYM_000")).tier, 1, "C'Thun");
     assert_eq!(d.get(cid("BGFYM_011")).tier, 1, "Y'Shaarj");
-    for id in ["BG33_828", "BG34_403", "BG28_583", "BG36_333"] {
+    // Patch 37.2 pool check (Eudora BG33_828 and Eternal Tycoon BG34_403 rotated out).
+    for id in ["BG28_583", "BG36_333"] {
         let c = d.get(cid(id));
         assert!(c.pools.minion || c.pools.tier7, "{id} in the pool");
     }
-    for id in ["BG34_683", "BG26_537"] {
+    for id in ["BG33_828", "BG34_403", "BG34_683", "BG26_537"] {
         assert!(!d.get(cid(id)).pools.minion, "{id} out of the pool");
     }
     assert!(!d.get(cid("BG36_MagicItem_606")).pools.trinket);
     assert!(!d.get(cid("BG32_MagicItem_894")).pools.trinket);
-    let eudora = d.get(cid("BG33_828"));
-    assert_eq!((eudora.tier, eudora.atk, eudora.hp), (5, 10, 3));
-    assert_eq!(d.get(cid("BG28_604")).cost, 3, "Butchering");
-    assert_eq!(d.get(cid("BG34_689")).tier, 4, "Blood Gem Barrage");
+    assert_eq!(d.get(cid("BGFYM_009")).tier, 1, "N'Zoth");
+    assert_eq!(d.get(cid("BG28_814")).cost, 2, "Echoing Roar");
+    assert_eq!(d.get(cid("BG33_817")).tier, 4, "Sanctify");
     // Aberrations are in about half of the lobbies now.
     let with = (0..200)
         .filter(|s| {
@@ -6560,17 +6580,9 @@ fn aberration_subset_needs_aberrations_in_the_lobby() {
         let aberrations = g.lobby_races.intersects(Races::ABERRATION);
         // The Deity exists only with Aberrations.
         assert!(g.players.iter().all(|p| p.deity.is_some() == aberrations));
-        // Dark Paradox: one form in every lobby.
-        let forms = g
-            .universe
-            .iter()
-            .filter(|c| db().get(**c).id.starts_with("BG36_360t"))
-            .count();
-        assert_eq!(forms, 1, "seed {seed}");
-        // Energizing Chamber ("give your Deity +7/+7") and Sludge Portrait follow the lobby.
-        let chamber = cid("BG36_371");
-        let spell = g.with_recruit(0, |c| c.random_spell(|d| d.cid == chamber));
-        assert_eq!(spell.is_some(), aberrations, "seed {seed}");
+        // Dark Paradox rotated out in Patch 37.2.
+        assert!(g.paradox.is_none(), "seed {seed}");
+        // Sludge Portrait & Aberration-subset Trinkets still follow the lobby.
         g.turn = 9;
         g.players[0].tier = 5;
         let offer = g.trinket_offer(0, taverngym::cards::CardKind::TrinketGreater);
@@ -6661,9 +6673,10 @@ fn sylvanas_discovers_a_minion_that_died_last_combat() {
 fn a_failed_summon_returns_its_pool_copy() {
     // Found by the fuzzer: a copy summoned onto a full board kept its pool copy.
     let mut g = game(914);
-    let ids = ["BG36_345"; 7];
+    let card = g.universe[0];
+    let id = db().get(card).id.clone();
+    let ids: Vec<&str> = vec![id.as_str(); 7];
     set_board(&mut g, 0, &ids);
-    let card = cid("BG36_345");
     let before = g.pool.get(card);
     g.with_recruit(0, |c| {
         let orig = c.boards[0][0].clone();
@@ -7232,7 +7245,14 @@ fn dark_gift_button_follows_the_client_slots() {
     let tier = |m: &Minion| db().get(m.card).tier;
     let murloc = |m: &Minion| taverngym::content::goes_with_type(db().get(m.card), Races::MURLOC);
     let offer = |seed: u64, turn: u32| {
-        let mut g = murloc_game(seed, turn, RulesConfig::default());
+        let cfg = RulesConfig {
+            dark_gift_unlock_turn: 3,
+            dark_gift_uses: 3,
+            // Include full 37.2 card pool (including Phase 2 Tier 4 Murlocs) when verifying slot logic.
+            content: taverngym::config::ContentMode::AllVanilla,
+            ..RulesConfig::default()
+        };
+        let mut g = murloc_game(seed, turn, cfg);
         g.apply(0, Action::DarkGift).unwrap();
         discover_options(&g)
     };
@@ -7280,6 +7300,9 @@ fn dark_gift_button_follows_the_client_slots() {
     // Settings at 0 / 100 pin the two-Tier places.
     let at = |t9_pct: u64, late_pct: u64, turn: u32| {
         let cfg = RulesConfig {
+            dark_gift_unlock_turn: 3,
+            dark_gift_uses: 3,
+            content: taverngym::config::ContentMode::AllVanilla,
             dark_gift_t9_first_t5_pct: t9_pct,
             dark_gift_late_t6_pct: late_pct,
             ..RulesConfig::default()
@@ -7295,10 +7318,16 @@ fn dark_gift_button_follows_the_client_slots() {
     // The type is counted on the board only: two Mechs and a Dragon there, two Dragons in
     // hand -> the first option is a Mech.
     for seed in 0..30 {
+        let cfg = RulesConfig {
+            dark_gift_unlock_turn: 3,
+            dark_gift_uses: 3,
+            content: taverngym::config::ContentMode::AllVanilla,
+            ..RulesConfig::default()
+        };
         let mut g = gift_game(
             seed,
             6,
-            RulesConfig::default(),
+            cfg,
             &["MECHANICAL", "DRAGON"],
             &["BG29_611", "BG31_177", "BG29_888"],
         );
@@ -7320,6 +7349,8 @@ fn dark_gift_button_follows_the_client_slots() {
     for seed in 0..200 {
         let turn = 3 + (seed as u32 % 9);
         let mut g = game(9000 + seed);
+        g.cfg.dark_gift_unlock_turn = 3;
+        g.cfg.dark_gift_uses = 3;
         g.turn = turn;
         g.players[0].gold = 10;
         g.apply(0, Action::DarkGift).unwrap();
@@ -7488,9 +7519,8 @@ fn lobby_game(t: taverngym::types::Races, present: bool) -> Game {
 #[test]
 fn minions_and_rewards_tied_to_a_type_need_it_in_the_lobby() {
     use taverngym::types::Races;
-    let (nadina, robber) = (cid("BGS_040"), cid("BG28_303"));
-    assert!(lobby_game(Races::DRAGON, true).universe.contains(&nadina));
-    assert!(!lobby_game(Races::DRAGON, false).universe.contains(&nadina));
+    // Patch 37.2: Nadina the Red rotated out; Disguised Graverobber (Undead) remains in pool.
+    let robber = cid("BG28_303");
     assert!(lobby_game(Races::UNDEAD, true).universe.contains(&robber));
     assert!(!lobby_game(Races::UNDEAD, false).universe.contains(&robber));
     // Magicfin Relic gives Murlocs.
@@ -10074,12 +10104,12 @@ fn cast_a_spell_on_this_means_a_spell_you_aimed_at_it() {
     g.apply(0, Action::Activate(1)).unwrap();
     assert_eq!(g.players[0].board[0].gems, 4, "the Gems did land on it");
     assert_eq!(tavern(&g), (0, 0), "but nobody aimed them");
-    // A Blood Gem played from hand on it: +1/+2 for the Tavern.
+    // A Blood Gem played from hand on it (Patch 37.2: Devilish Distractor gives +1/+1).
     cast_on(&mut g, 0, 0);
-    assert_eq!(tavern(&g), (1, 2));
+    assert_eq!(tavern(&g), (1, 1));
     // Aimed at another minion: nothing.
     cast_on(&mut g, 0, 1);
-    assert_eq!(tavern(&g), (1, 2));
+    assert_eq!(tavern(&g), (1, 1));
     // Balinda casts the aimed spell twice: two triggers.
     let mut g = game(9996);
     g.cfg.triple_copies = 99;
@@ -10087,7 +10117,7 @@ fn cast_a_spell_on_this_means_a_spell_you_aimed_at_it() {
     set_board(&mut g, 0, &["BG36_762", "BG35_883"]);
     give(&mut g, 0, "BG20_GEM");
     cast_on(&mut g, 0, 0);
-    assert_eq!(tavern(&g), (2, 4));
+    assert_eq!(tavern(&g), (2, 2));
     // Gatekeeper Amalgam has the same words: effect-made casts do not make it cast Tea Set.
     let mut g = game(9997);
     g.cfg.triple_copies = 99;
@@ -10628,8 +10658,13 @@ fn golden_minions_played_count_for_the_whole_game() {
     )
     .unwrap();
     g.apply(0, Action::Choose(0)).unwrap();
-    assert_eq!(stats(&g, 0)[1], (before.0 + 3, before.1 + 3));
-    assert_eq!(stats(&g, 0)[0], (8, 8), "Hooktusk includes itself");
+    // Patch 37.2: Hooktusk is 8/8 and buffs OTHER Pirates +2/+2 x (1 + Golden played = 2) = +6/+6.
+    assert_eq!(stats(&g, 0)[1], (before.0 + 6, before.1 + 6));
+    assert_eq!(
+        stats(&g, 0)[0],
+        (8, 8),
+        "Hooktusk does not buff itself in 37.2"
+    );
 }
 
 #[test]
@@ -10637,21 +10672,24 @@ fn tasty_lobster_improvement_from_combat_is_kept_for_the_game() {
     // The Lobster's growth is the player's for the whole game, and Deathrattles triggered in combat count towards it.
     let mut g = game(9801);
     g.cfg.triple_copies = 99;
-    // Three Lobsters and a sturdy Hyena (its Rally summons a fourth); every other seat has
-    // one minion that kills them all.
+    // Patch 37.2 rotated Tasty Lobster out of the default minion pool; add it to universe so Hoarding Hyena can summon it.
+    g.universe.push(cid("BG36_202"));
+    g.pool.put(cid("BG36_202"), 10);
+    // Hyena in slot 0 attacks first (4 minions vs 1), summons a 4th Lobster and dies to 150 Atk;
+    // then all 4 Lobsters die -> always exactly 4 Lobster deaths.
     set_board(
         &mut g,
         0,
-        &["BG36_202", "BG36_202", "BG36_202_G", "BG36_210"],
+        &["BG36_210", "BG36_202", "BG36_202", "BG36_202_G"],
     );
     {
-        let m = &mut g.players[0].board[3];
-        (m.atk, m.hp, m.max_hp) = (1, 400, 400);
+        let m = &mut g.players[0].board[0];
+        (m.atk, m.hp, m.max_hp) = (1, 100, 100);
     }
     for p in 1..8 {
         set_board(&mut g, p, &["BG36_345"]);
         let m = &mut g.players[p].board[0];
-        (m.atk, m.hp, m.max_hp) = (30, 60, 60);
+        (m.atk, m.hp, m.max_hp) = (150, 500, 500);
     }
     end_turn_all(&mut g);
     assert_eq!(g.turn, 2);
@@ -10660,7 +10698,7 @@ fn tasty_lobster_improvement_from_combat_is_kept_for_the_game() {
         "four Lobsters died in the combat"
     );
     // What they gave in combat stayed there; the improvement did not.
-    assert_eq!(stats(&g, 0)[..3], [(2, 1), (2, 1), (4, 2)]);
+    assert_eq!(stats(&g, 0)[1..], [(2, 1), (2, 1), (4, 2)]);
     // The next Lobster's Deathrattle, in the Tavern: +2/+1 improved four times, for good.
     set_board(&mut g, 0, &["BG36_202", "BG36_210"]);
     g.with_recruit(0, |c| {
@@ -12705,7 +12743,7 @@ fn a_runaway_recursion_panics_with_its_trail_instead_of_overflowing_the_stack() 
     // guard panics first, naming the entry points of the loop, and writes the game to a file.
     fn dive(ctx: &mut taverngym::engine::Ctx, n: u32) -> u32 {
         let pad = std::hint::black_box([n as u8; 4096]);
-        ctx.guard(taverngym::guard::Site::Summon, u32::from(cid("BG25_001").0));
+        ctx.guard(taverngym::guard::Site::Summon, cid("BG25_001").0);
         if n > 1_000_000 {
             return n;
         }
@@ -12775,7 +12813,7 @@ fn a_boon_of_beetles_cast_while_one_is_pending_does_not_happen() {
     };
     let teach = |g: &mut Game| {
         let mut apprentice = minion(g, 0, "BG33_890t");
-        apprentice.counter = i32::from(boon.0) + 1; // the taught spell (CardId + 1)
+        apprentice.counter = boon.0 as i32 + 1; // the taught spell (CardId + 1)
         g.with_recruit(0, |c| c.add_to_hand(0, Item::Minion(apprentice)));
         play_last(g, 0);
     };
@@ -13413,7 +13451,8 @@ fn a_lockbox_or_a_locked_card_is_never_discarded() {
             pos: 0,
             data: 0,
         };
-        (s.start_of_turn.unwrap())(c, me);
+        // Patch 37.2: Timewarped Bandit is Activate (0).
+        (s.activate.unwrap().2)(c, me, 0);
     });
     assert!(
         g.players[0].hand.iter().any(|h| h.item.card() == lb),
@@ -13631,7 +13670,11 @@ fn boon_of_light_does_not_target_a_divine_shield() {
     let tavern: Vec<_> = g.players[0]
         .shop
         .iter()
-        .filter(|s| s.item.as_minion().is_some())
+        .filter(|s| {
+            s.item
+                .as_minion()
+                .is_some_and(|m| !m.has(Kw::DIVINE_SHIELD))
+        })
         .map(|s| s.sid)
         .collect();
     assert!(!tavern.is_empty() && tavern.iter().all(|t| options.contains(t)));
@@ -13891,8 +13934,7 @@ fn poison_murlocs_come_from_hand_with_their_keywords_and_go_back() {
         .find(|m| m.card == cid("BG34_142"))
         .expect("the strongest hand Murloc came in");
     assert!(enthusiast.has(Kw::VENOMOUS) && enthusiast.has(Kw::DIVINE_SHIELD));
-    let distinct: std::collections::BTreeSet<u32> =
-        summoned.iter().map(|m| m.card.0 as u32).collect();
+    let distinct: std::collections::BTreeSet<u32> = summoned.iter().map(|m| m.card.0).collect();
     assert!(
         distinct.len() >= 2,
         "Forager and the Rallies bring more than one: {distinct:?}"

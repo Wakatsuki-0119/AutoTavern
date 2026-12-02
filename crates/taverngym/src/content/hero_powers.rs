@@ -233,6 +233,11 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
         "BG34_HeroPowerSpell_017",
         "BG34_HeroPowerSpell_018",
         "BG34_HeroPowerSpell_022",
+        "BG37_HeroPowerSpell_000", // Power of Snake Eyes
+        "BG37_HeroPowerSpell_001", // Power of Clocksworth
+        "BG37_HeroPowerSpell_003", // Power of Buttons
+        "BG37_HeroPowerSpell_004", // Power of Murozond
+        "BG37_HeroPowerSpell_005", // Power of Zerek
     ] {
         v.push((id, power_of()));
     }

@@ -76,7 +76,7 @@ impl Ctx<'_> {
         let nzoth = crate::cardid!("TB_BaconShop_HERO_93_Buddy");
         match self.minion(eid) {
             Some(m) if db().normal_of(m.card) == apprentice && m.counter > 0 => {
-                script(CardId((m.counter - 1) as u16)).map_or(TargetSpec::None, |x| x.spell_target)
+                script(CardId((m.counter - 1) as u32)).map_or(TargetSpec::None, |x| x.spell_target)
             }
             Some(m) if m.golden && db().normal_of(m.card) == nzoth => TargetSpec::None,
             _ => s.battlecry_target,
@@ -230,10 +230,29 @@ impl Ctx<'_> {
         let add_min = want_min
             .saturating_sub(have_min)
             .min(cap.saturating_sub(have));
+        // Timewarped Looter (Patch 37.2): minions from Tier 2 (3 golden) or below become Bounties.
+        let looter = crate::cardid!("BG37_Giant_233");
+        let looter_tier: u8 = self.boards[side]
+            .iter()
+            .filter(|m| m.alive() && db().normal_of(m.card) == looter)
+            .map(|m| if m.golden { 3 } else { 2 })
+            .max()
+            .unwrap_or(0);
         for _ in 0..add_min {
             let Some(m) = self.draw_pool_minion(side, min_tier, tier, Races::NONE) else {
                 break;
             };
+            if looter_tier > 0 && m.tier <= looter_tier {
+                self.g.pool.return_minion(&m);
+                let bcard = crate::cards::cid(
+                    crate::content::BOUNTIES[self.g.rng.below(crate::content::BOUNTIES.len())],
+                );
+                let sid = self.g.alloc_eid();
+                let mut slot = ShopSlot::new(sid, Item::spell(bcard));
+                slot.filled = true;
+                self.g.players[p].shop.push(slot);
+                continue;
+            }
             let mut slot = ShopSlot::new(m.eid, Item::Minion(m));
             slot.filled = true;
             self.g.players[p].shop.push(slot);
@@ -755,7 +774,7 @@ impl Ctx<'_> {
     }
 
     fn play_info(&self, side: Side, m: &Minion) -> crate::event::PlayInfo {
-        let key = CardId(db().normal_of(m.card).0 | 0x8000);
+        let key = db().normal_of(m.card).copy();
         crate::event::PlayInfo {
             source: m.eid,
             card: m.card,
@@ -769,7 +788,7 @@ impl Ctx<'_> {
     }
 
     fn remember_play(&mut self, side: Side, card: CardId) {
-        let key = CardId(db().normal_of(card).0 | 0x8000);
+        let key = db().normal_of(card).copy();
         self.set_card_data(side, key, self.g.turn as i32);
     }
 
@@ -1044,11 +1063,13 @@ impl Ctx<'_> {
             self.cast_from_hand,
             self.cast_card,
             self.cast_hid,
+            self.cast_spell_bonus,
         );
         self.cast_src = h.src;
         self.cast_hid = hid;
         self.cast_from_hand = true;
         self.cast_card = Some(card);
+        self.cast_spell_bonus = h.spell_bonus;
         // Cast times are fixed when the card is played (before this play counts).
         for _ in 0..times {
             self.cast_spell(side, card, data, target, opt);
@@ -1058,6 +1079,7 @@ impl Ctx<'_> {
             self.cast_from_hand,
             self.cast_card,
             self.cast_hid,
+            self.cast_spell_bonus,
         ) = prev;
     }
 
@@ -1522,13 +1544,31 @@ impl Game {
                 {
                     return Some((0, false, Some(totem)));
                 }
-                let mut price = s.price.unwrap_or_else(|| self.minion_price(p));
+                let base_price = if db().normal_of(card) == crate::cardid!("BG37_238") {
+                    // Cut-rate Crewman (Patch 37.2): "This costs (2)."
+                    2.min(self.minion_price(p))
+                } else {
+                    self.minion_price(p)
+                };
+                let mut price = s.price.unwrap_or(base_price);
                 // Electrode Attractor: Magnetic Mechs cost (2).
                 if m.is(Races::MECH)
                     && m.has(Kw::MAGNETIC)
                     && has(crate::cardid!("BG35_MagicItem_743"))
                 {
                     price = 2;
+                }
+                // Future Fighter & Timewarped Future Fighter (Patch 37.2): Battlecry minion discounts.
+                if db().get(card).mech.has(Mech::BATTLECRY) {
+                    let tw_ff = crate::cardid!("BG37_Giant_402");
+                    let tw_disc: i32 = pl
+                        .board
+                        .iter()
+                        .filter(|x| db().normal_of(x.card) == tw_ff)
+                        .map(|x| if x.golden { 2 } else { 1 })
+                        .sum();
+                    let next_disc = i32::from(pl.stats.battlecry_discount_next > 0);
+                    price = (price - tw_disc - next_disc).max(0);
                 }
                 // Pilgrimp Sticker: one Demon each turn costs Health.
                 let pilgrimp = crate::cardid!("BG32_MagicItem_821");
@@ -1551,7 +1591,7 @@ impl Game {
                 Some((price, health || crate::content::sargeras_ready(pl), None))
             }
             Item::Spell { .. } => {
-                let price = self.spell_price(p, card);
+                let price = s.price.unwrap_or_else(|| self.spell_price(p, card));
                 // Bazaar Sticker: one Tavern spell each turn costs Health.
                 let bazaar = crate::cardid!("BG32_MagicItem_822");
                 if crate::content::is_tavern_spell(card)
@@ -1685,7 +1725,18 @@ impl Game {
                 .iter()
                 .find(|x| x.0 == reserve)
                 .map_or(0, |x| x.1);
-        (db().get(card).cost - pl.stats.spell_discount_next - mirage).max(0)
+        // Timewarped Concierge (Patch 37.2): Tavern spells that give stats cost (1) ((2)) less.
+        let concierge = crate::cardid!("BG37_Giant_231");
+        let concierge_disc: i32 = if crate::content::is_stat_tavern_spell(card) {
+            pl.board
+                .iter()
+                .filter(|x| db().normal_of(x.card) == concierge)
+                .map(|x| if x.golden { 2 } else { 1 })
+                .sum()
+        } else {
+            0
+        };
+        (db().get(card).cost - pl.stats.spell_discount_next - mirage - concierge_disc).max(0)
     }
     pub fn hero_power_price(&self, p: PlayerId, slot: usize) -> Option<i32> {
         let h = self.players[p].powers.get(slot)?;
@@ -1768,6 +1819,12 @@ impl Game {
                 pl.stats.cards_bought += 1;
                 if is_minion {
                     pl.stats.minions_bought += 1;
+                    pl.stats.minions_bought_turn += 1;
+                    if db().get(card).mech.has(Mech::BATTLECRY)
+                        && pl.stats.battlecry_discount_next > 0
+                    {
+                        pl.stats.battlecry_discount_next -= 1;
+                    }
                 } else if crate::content::is_tavern_spell(card) {
                     pl.stats.spell_discount_next = 0;
                 }
@@ -2251,7 +2308,8 @@ impl Game {
 
     pub fn can_dark_gift(&self, p: PlayerId) -> bool {
         let pl = &self.players[p];
-        self.turn >= self.cfg.dark_gift_unlock_turn
+        self.cfg.dark_gift_unlock_turn > 0
+            && self.turn >= self.cfg.dark_gift_unlock_turn
             && pl.dark_gift_uses < self.cfg.dark_gift_uses
             && !pl.dark_gift_used_turn
             && pl.gold >= self.cfg.dark_gift_cost
@@ -2612,7 +2670,7 @@ const GIFT_SELL_OR_HAND: [&str; 31] = [
 
 /// Merge a Magnetic minion into `host`: stats, keywords and scripts transfer.
 pub fn magnetize_onto(ctx: &mut Ctx, side: Side, host: EntityId, m: Minion) {
-    ctx.guard(crate::guard::Site::Magnetize, u32::from(m.card.0));
+    ctx.guard(crate::guard::Site::Magnetize, m.card.0);
     // What the magnet only has "this turn" / "until next turn" stays temporary on the host (a
     // triple inherits it the same way).
     let mut kw = Kw(m.kw.0 & !m.temp_kw.0);
@@ -2748,8 +2806,9 @@ pub fn discard_effects(ctx: &mut Ctx, side: Side, h: HandCard) {
     let name = &db().get(card).name;
     let who = ctx.who(side);
     ctx.g.log(|| format!("{who} discards {name}"));
+    let minion = h.item.as_minion().map(|m| (m.atk, m.max_hp, m.kw));
     crate::content::on_discard(ctx, side, card);
-    ctx.emit(Event::Discarded { side, card });
+    ctx.emit(Event::Discarded { side, card, minion });
     if let Item::Minion(m) = &h.item {
         crate::content::writhing_tentacles(ctx, side, m);
     }
@@ -2845,6 +2904,10 @@ fn permanent_tavern_aura(st: &crate::state::PlayerStats, m: &Minion) -> (i32, i3
     if m.races.intersects(Races::ELEMENTAL) {
         a = a.saturating_add(st.tavern_elemental_atk);
         h = h.saturating_add(st.tavern_elemental_hp);
+    }
+    if m.tier <= 3 {
+        a = a.saturating_add(st.tavern_t3_atk);
+        h = h.saturating_add(st.tavern_t3_hp);
     }
     for &(r, ra, rh) in &st.tavern_race {
         if m.races.intersects(Races(r)) {

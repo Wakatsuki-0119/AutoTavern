@@ -169,12 +169,14 @@ pub struct RulesConfig {
     #[serde(default)]
     pub volumizer_attached_grow: bool,
 
-    // --- Timewarped Tavern (34.2 system; off in 36.6.3) -------------------------------------
-    /// Every player visits the Timewarped Tavern on `timewarp_turns` (Minor, Major). Off:
-    /// the system is not active in the current patch; Morchie and Murozond still visit on
-    /// their own turns, and effects can still Discover Timewarp cards.
-    #[serde(default)]
+    // --- Timewarped Tavern (37.2 global system: on by default on turns 6 and 9) --------------
+    /// Every player visits the Timewarped Tavern on `timewarp_turns` (Minor, Major).
+    #[serde(default = "yes")]
     pub timewarp_enabled: bool,
+    /// Whether Resilient also reduces Cleave splash damage on adjacent defenders. Off by default:
+    /// official text states "when attacked" (UNKNOWN for Cleave splash; configurable).
+    #[serde(default)]
+    pub resilient_reduces_cleave: bool,
     /// Experimental mode: a global turn-four Quest, Buddies and Timewarp, with the extra actions
     /// of `Game::extra_action`. Off by default.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -260,23 +262,24 @@ impl Default for RulesConfig {
             damage_cap_until_alive: 4,
             max_combat_attacks: 400,
             max_effect_depth: 64,
-            lesser_trinket_turn: 6,
-            greater_trinket_turn: 9,
+            lesser_trinket_turn: 0,
+            greater_trinket_turn: 0,
             trinket_choices: 4,
             trinket_type_min: trinket_type_min(),
             trinket_pivot_discount: 2,
             trinket_likely_pct: trinket_likely_pct(),
             effect_casts_count: false,
-            dark_gift_unlock_turn: 3,
+            dark_gift_unlock_turn: 0,
             dark_gift_rare_pct: 50,
             harpy_rally_mult: 2,
             dark_gift_cost: 3,
-            dark_gift_uses: 3,
+            dark_gift_uses: 0,
             dark_gift_choices: 3,
             dark_gift_t9_first_t5_pct: 50,
             dark_gift_late_t6_pct: 50,
             volumizer_attached_grow: false,
-            timewarp_enabled: false,
+            timewarp_enabled: true,
+            resilient_reduces_cleave: false,
             experimental_mode: false,
             timewarp_turns: timewarp_turns(),
             timewarp_chronum: 2,
@@ -522,8 +525,9 @@ impl RulesConfig {
 }
 
 /// A field-level serde default replaces the struct default, so a partial config keeps these.
+/// Patch 37.2 guaranteed new heroes for the first two weeks: Eternus & Vanessa the Ringleader.
 fn guaranteed_heroes() -> Vec<String> {
-    vec!["BG36_HERO_000".into(), "BG36_HERO_002".into()]
+    vec!["BG37_HERO_301".into(), "BG37_HERO_300".into()]
 }
 
 fn timewarp_turns() -> [u32; 2] {

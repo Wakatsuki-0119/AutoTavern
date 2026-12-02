@@ -4,6 +4,7 @@
 *.py[cod]
 *.so
 *.pyd
+*.pdb
 *.dylib
 *.dll
 *.o
@@ -31,6 +32,11 @@ id_rsa*
 id_ed25519*
 .netrc
 .pypirc
+
+# local card-generator inputs (the runtime table and derived ID map are tracked)
+/tools/data/cards_37_0_2.json
+/tools/data/blz_37_2/
+/tools/data/hsdata_37_2/*.xml
 
 # your own runs, logs and models (the released results are tavernbench/results/)
 /answers/

@@ -281,6 +281,59 @@ impl BatchEnv {
         Ok(())
     }
 
+    /// Like [`BatchEnv::observe`] with the v2 observation (`n_slots x OBS2_FLOATS` /
+    /// `OBS2_CARDS`).
+    pub fn observe2(
+        &self,
+        floats: &mut [f32],
+        cards: &mut [i32],
+        masks: &mut [u8],
+        ready: &mut [u8],
+    ) -> Result<(), String> {
+        use crate::obs2::{OBS2_CARDS, OBS2_FLOATS, observe2};
+        let n = self.n_slots();
+        for (name, len, want) in [
+            ("floats", floats.len(), n * OBS2_FLOATS),
+            ("cards", cards.len(), n * OBS2_CARDS),
+            ("masks", masks.len(), n * N_ACTIONS),
+            ("ready", ready.len(), n),
+        ] {
+            if len != want {
+                return Err(format!("{name}: {len} entries, expected {want}"));
+            }
+        }
+        let k = self.controlled.len();
+        let controlled = &self.controlled;
+        let mut rows: Vec<ObsRow> = floats
+            .chunks_mut(OBS2_FLOATS)
+            .zip(cards.chunks_mut(OBS2_CARDS))
+            .zip(masks.chunks_mut(N_ACTIONS))
+            .zip(ready.iter_mut())
+            .map(|(((f, c), m), r)| (f, c, m, r))
+            .collect();
+        let mut eps: Vec<&Episode> = self.episodes.iter().collect();
+        par_chunks(self.threads, &mut eps, &mut rows, k, |_, eps, rows| {
+            for (e, rows) in eps.iter().zip(rows.chunks_mut(k)) {
+                for (j, (f, c, m, r)) in rows.iter_mut().enumerate() {
+                    let p = controlled[j];
+                    let o = observe2(&e.game, p);
+                    f.copy_from_slice(&o.floats);
+                    c.copy_from_slice(&o.cards);
+                    let act = !e.finished[j] && !over(&e.game) && e.game.needs_action(p);
+                    **r = act as u8;
+                    if act {
+                        for (dst, legal) in m.iter_mut().zip(e.game.legal_mask(p)) {
+                            *dst = legal as u8;
+                        }
+                    } else {
+                        m.fill(0);
+                    }
+                }
+            }
+        });
+        Ok(())
+    }
+
     /// Apply one action per slot (see the module documentation); `out` gets one result per
     /// slot.
     pub fn step(&mut self, actions: &[i64], out: &mut [SlotResult]) -> Result<(), String> {
@@ -315,10 +368,19 @@ impl BatchEnv {
         let ready: Vec<bool> = (0..self.controlled.len())
             .map(|j| !e.finished[j] && !over(&e.game) && e.game.needs_action(self.controlled[j]))
             .collect();
+        let pending_before: Vec<usize> = self
+            .controlled
+            .iter()
+            .map(|&p| e.game.players[p].pending.len())
+            .collect();
         for (j, (a, r)) in slots.iter_mut().enumerate() {
             **r = SlotResult::default();
             let p = self.controlled[j];
-            if !ready[j] || over(&e.game) || !e.game.needs_action(p) {
+            if !ready[j]
+                || over(&e.game)
+                || !e.game.needs_action(p)
+                || e.game.players[p].pending.len() != pending_before[j]
+            {
                 continue;
             }
             let legal = e.game.legal_mask(p);

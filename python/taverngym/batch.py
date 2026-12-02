@@ -23,7 +23,7 @@ import json
 
 import numpy as np
 
-from taverngym._core import N_ACTIONS, OBS_CARDS, OBS_FLOATS
+from taverngym._core import N_ACTIONS, OBS2_CARDS, OBS2_FLOATS, OBS_CARDS, OBS_FLOATS
 from taverngym._core import BatchEnv as _BatchEnv
 from taverngym._core import Game
 
@@ -68,6 +68,17 @@ class BatchEnv:
         return {
             "features": np.frombuffer(f, dtype="<f4").reshape(n, OBS_FLOATS).copy(),
             "cards": np.frombuffer(c, dtype="<i4").reshape(n, OBS_CARDS).copy(),
+            "action_mask": np.frombuffer(m, dtype=np.uint8).reshape(n, N_ACTIONS).astype(bool),
+            "ready": np.frombuffer(r, dtype=np.uint8).astype(bool),
+        }
+
+    def observe2(self):
+        """Like `observe()` with the v2 observation (OBS2_FLOATS / OBS2_CARDS)."""
+        f, c, m, r = self._env.observe2()
+        n = self.n_slots
+        return {
+            "features": np.frombuffer(f, dtype="<f4").reshape(n, OBS2_FLOATS).copy(),
+            "cards": np.frombuffer(c, dtype="<i4").reshape(n, OBS2_CARDS).copy(),
             "action_mask": np.frombuffer(m, dtype=np.uint8).reshape(n, N_ACTIONS).astype(bool),
             "ready": np.frombuffer(r, dtype=np.uint8).astype(bool),
         }
