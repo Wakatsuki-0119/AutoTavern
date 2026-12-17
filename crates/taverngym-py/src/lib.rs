@@ -358,6 +358,17 @@ impl PyBatchEnv {
             PyBytes::new(py, &rejected),
         ))
     }
+    /// Apply precomputed opponent targets in one native call, without JSON state copies.
+    fn calibrate_opponents(
+        &mut self,
+        py: Python<'_>,
+        requests: Vec<taverngym::batch::OpponentCalibration>,
+    ) -> PyResult<std::collections::BTreeMap<String, u64>> {
+        let env = &mut self.env;
+        py.detach(|| env.calibrate_opponents(&requests))
+            .map_err(PyValueError::new_err)
+    }
+
     /// Game `i` and its episode state as JSON (`load` restores it exactly).
     fn save(&self, py: Python<'_>, i: usize) -> PyResult<String> {
         py.detach(|| self.env.save(i))

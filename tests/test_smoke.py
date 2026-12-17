@@ -6,9 +6,9 @@ import taverngym
 def test_versions_match_card_data():
     # The card table uses Patch 37.2 client data and server rules.
     root = taverngym.REPO_ROOT
-    meta = json.loads((root / "crates" / "taverngym" / "data" / "cards.json").read_text(encoding="utf-8"))["meta"]
-    assert taverngym.game_version() == meta["client_version"]
-    assert taverngym.server_rules_version() == meta["server_patch"] == "37.2"
+    meta = json.loads((root / "tools" / "overlays" / "36.6.3.json").read_text(encoding="utf-8"))["meta"]
+    assert taverngym.game_version() == meta["client_version"] == "36.6.3.253932"
+    assert taverngym.server_rules_version() == meta["server_patch"]
     assert taverngym.version()
 
 

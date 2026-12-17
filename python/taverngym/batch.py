@@ -104,6 +104,14 @@ class BatchEnv:
         """Game `i` and its episode state as JSON; `load(i, s)` restores it exactly."""
         return self._env.save(int(i))
 
+    def calibrate_opponents(self, requests):
+        """Apply a batch of (game, episode, turn, bot targets), returning counters.
+
+        Each bot target is (optional (attack, health, minions), fallback, past_turn).
+        Only current recruit states with controlled=(0,) are accepted.
+        """
+        return self._env.calibrate_opponents(requests)
+
     def load(self, i, state):
         self._env.load(int(i), state)
 
