@@ -23,7 +23,7 @@ import json
 
 import numpy as np
 
-from taverngym._core import N_ACTIONS, OBS_CARDS, OBS_FLOATS
+from taverngym._core import N_ACTIONS, OBS2_CARDS, OBS2_FLOATS, OBS_CARDS, OBS_FLOATS
 from taverngym._core import BatchEnv as _BatchEnv
 from taverngym._core import Game
 
@@ -72,6 +72,17 @@ class BatchEnv:
             "ready": np.frombuffer(r, dtype=np.uint8).astype(bool),
         }
 
+    def observe2(self):
+        """Like `observe()` with the v2 observation (OBS2_FLOATS / OBS2_CARDS)."""
+        f, c, m, r = self._env.observe2()
+        n = self.n_slots
+        return {
+            "features": np.frombuffer(f, dtype="<f4").reshape(n, OBS2_FLOATS).copy(),
+            "cards": np.frombuffer(c, dtype="<i4").reshape(n, OBS2_CARDS).copy(),
+            "action_mask": np.frombuffer(m, dtype=np.uint8).reshape(n, N_ACTIONS).astype(bool),
+            "ready": np.frombuffer(r, dtype=np.uint8).astype(bool),
+        }
+
     def step(self, actions):
         """Apply one action per slot. Returns (rewards float32 [n_slots], dones bool
         [n_slots], info) with `info["placement"]` (uint8, the final placement where done;
@@ -92,6 +103,14 @@ class BatchEnv:
     def save(self, i):
         """Game `i` and its episode state as JSON; `load(i, s)` restores it exactly."""
         return self._env.save(int(i))
+
+    def calibrate_opponents(self, requests):
+        """Apply a batch of (game, episode, turn, bot targets), returning counters.
+
+        Each bot target is (optional (attack, health, minions), fallback, past_turn).
+        Only current recruit states with controlled=(0,) are accepted.
+        """
+        return self._env.calibrate_opponents(requests)
 
     def load(self, i, state):
         self._env.load(int(i), state)

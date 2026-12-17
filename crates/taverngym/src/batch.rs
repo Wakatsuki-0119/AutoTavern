@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use crate::actions::N_ACTIONS;
 use crate::bot;
 use crate::config::RulesConfig;
-use crate::engine::{Game, StoppedReason};
+use crate::engine::{Game, Phase, StoppedReason};
 use crate::env::placement_reward;
 use crate::obs::{OBS_CARDS, OBS_FLOATS, observe};
 use crate::types::PlayerId;
@@ -74,6 +74,47 @@ pub struct BatchEnv {
 
 /// One slot's observation outputs: features, card indices, legal mask, ready flag.
 type ObsRow<'a> = (&'a mut [f32], &'a mut [i32], &'a mut [u8], &'a mut u8);
+
+/// Optional (attack, health, minion count), fallback and past-turn flags per bot.
+pub type OpponentTarget = (Option<(i64, i64, usize)>, bool, bool);
+/// Game index, expected episode/turn, and targets for seats 1 onwards.
+pub type OpponentCalibration = (usize, u64, u32, Vec<OpponentTarget>);
+
+fn allocate_stats(values: &[i32], target: i64, minimum: i64) -> Vec<i32> {
+    if values.is_empty() {
+        return Vec::new();
+    }
+    let cap = i64::from(i32::MAX) - minimum;
+    let n = values.len() as i64;
+    let remaining = target.clamp(n * minimum, n * i64::from(i32::MAX)) - n * minimum;
+    let mut weights: Vec<f64> = values
+        .iter()
+        .map(|&v| (i64::from(v) - minimum).max(0) as f64)
+        .collect();
+    let mut total: f64 = weights.iter().sum();
+    if total == 0.0 {
+        weights.fill(1.0);
+        total = n as f64;
+    }
+    let mut output: Vec<i64> = weights
+        .iter()
+        .map(|w| ((remaining as f64 * w / total).floor() as i64).min(cap))
+        .collect();
+    let mut left = remaining - output.iter().sum::<i64>();
+    while left > 0 {
+        let available = output.iter().filter(|&&v| v < cap).count() as i64;
+        let amount = (left / available).max(1);
+        for value in output.iter_mut().filter(|v| **v < cap) {
+            let delta = left.min(amount).min(cap - *value);
+            *value += delta;
+            left -= delta;
+            if left == 0 {
+                break;
+            }
+        }
+    }
+    output.into_iter().map(|v| (v + minimum) as i32).collect()
+}
 
 fn splitmix64(mut z: u64) -> u64 {
     z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -226,6 +267,101 @@ impl BatchEnv {
         &self.episodes[i]
     }
 
+    /// Apply precomputed bot stat targets without serializing games or consuming RNG.
+    /// Validate the entire batch before changing any game.
+    pub fn calibrate_opponents(
+        &mut self,
+        requests: &[OpponentCalibration],
+    ) -> Result<std::collections::BTreeMap<String, u64>, String> {
+        if self.controlled != [0] {
+            return Err("opponent calibration requires controlled=[0]".into());
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for (i, episode, turn, targets) in requests {
+            let ep = self
+                .episodes
+                .get(*i)
+                .ok_or("calibration game out of range")?;
+            let game = &ep.game;
+            if !seen.insert(*i)
+                || ep.index != *episode
+                || game.phase != Phase::Recruit
+                || game.turn != *turn
+                || targets.len() != game.players.len() - 1
+            {
+                return Err("opponent calibration episode/turn/targets contract differs".into());
+            }
+            if game
+                .players
+                .iter()
+                .skip(1)
+                .any(|p| p.alive && !p.ended_turn)
+            {
+                return Err(
+                    "scripted opponent has not finished recruiting before calibration".into(),
+                );
+            }
+            if targets
+                .iter()
+                .any(|(target, _, _)| target.is_some_and(|(a, h, n)| a < 0 || h < 0 || n > 7))
+            {
+                return Err(
+                    "opponent calibration targets must be nonnegative with at most 7 minions"
+                        .into(),
+                );
+            }
+        }
+        let mut stats = std::collections::BTreeMap::new();
+        let mut add = |key: &str, value: u64| *stats.entry(key.to_owned()).or_insert(0) += value;
+        for (i, _, _, targets) in requests {
+            for (player, (target, fallback, past)) in self.episodes[*i]
+                .game
+                .players
+                .iter_mut()
+                .skip(1)
+                .zip(targets)
+            {
+                if !player.alive {
+                    continue;
+                }
+                add("targeted_seats", 1);
+                add("fallback_turns", u64::from(*fallback));
+                let Some((attack, health, minions)) = target else {
+                    add("uncovered_turns", 1);
+                    continue;
+                };
+                let board = &mut player.board;
+                add("past_turn_fallbacks", u64::from(*past));
+                add("empty_boards", u64::from(board.is_empty()));
+                add("minion_count_error", board.len().abs_diff(*minions) as u64);
+                if board.is_empty() {
+                    continue;
+                }
+                let attacks =
+                    allocate_stats(&board.iter().map(|m| m.atk).collect::<Vec<_>>(), *attack, 0);
+                let healths =
+                    allocate_stats(&board.iter().map(|m| m.hp).collect::<Vec<_>>(), *health, 1);
+                add(
+                    "attack_abs_error",
+                    (attacks.iter().map(|&v| i64::from(v)).sum::<i64>() - attack).unsigned_abs(),
+                );
+                add(
+                    "health_abs_error",
+                    (healths.iter().map(|&v| i64::from(v)).sum::<i64>() - health).unsigned_abs(),
+                );
+                for ((m, atk), hp) in board.iter_mut().zip(attacks).zip(healths) {
+                    m.atk = atk;
+                    m.hp = hp;
+                    m.max_hp = hp;
+                    m.peak_atk = m.peak_atk.max(atk);
+                    m.peak_hp = m.peak_hp.max(hp);
+                }
+                add("calibrated_seats", 1);
+            }
+        }
+        Ok(stats)
+    }
+
     /// Write every slot's observation features (`n_slots x OBS_FLOATS`), card indices
     /// (`n_slots x OBS_CARDS`), legal mask (`n_slots x N_ACTIONS`, 1 = legal) and whether
     /// it must act now (`n_slots`, 1 = ready). A slot that is not ready has an all-zero
@@ -281,6 +417,59 @@ impl BatchEnv {
         Ok(())
     }
 
+    /// Like [`BatchEnv::observe`] with the v2 observation (`n_slots x OBS2_FLOATS` /
+    /// `OBS2_CARDS`).
+    pub fn observe2(
+        &self,
+        floats: &mut [f32],
+        cards: &mut [i32],
+        masks: &mut [u8],
+        ready: &mut [u8],
+    ) -> Result<(), String> {
+        use crate::obs2::{OBS2_CARDS, OBS2_FLOATS, observe2};
+        let n = self.n_slots();
+        for (name, len, want) in [
+            ("floats", floats.len(), n * OBS2_FLOATS),
+            ("cards", cards.len(), n * OBS2_CARDS),
+            ("masks", masks.len(), n * N_ACTIONS),
+            ("ready", ready.len(), n),
+        ] {
+            if len != want {
+                return Err(format!("{name}: {len} entries, expected {want}"));
+            }
+        }
+        let k = self.controlled.len();
+        let controlled = &self.controlled;
+        let mut rows: Vec<ObsRow> = floats
+            .chunks_mut(OBS2_FLOATS)
+            .zip(cards.chunks_mut(OBS2_CARDS))
+            .zip(masks.chunks_mut(N_ACTIONS))
+            .zip(ready.iter_mut())
+            .map(|(((f, c), m), r)| (f, c, m, r))
+            .collect();
+        let mut eps: Vec<&Episode> = self.episodes.iter().collect();
+        par_chunks(self.threads, &mut eps, &mut rows, k, |_, eps, rows| {
+            for (e, rows) in eps.iter().zip(rows.chunks_mut(k)) {
+                for (j, (f, c, m, r)) in rows.iter_mut().enumerate() {
+                    let p = controlled[j];
+                    let o = observe2(&e.game, p);
+                    f.copy_from_slice(&o.floats);
+                    c.copy_from_slice(&o.cards);
+                    let act = !e.finished[j] && !over(&e.game) && e.game.needs_action(p);
+                    **r = act as u8;
+                    if act {
+                        for (dst, legal) in m.iter_mut().zip(e.game.legal_mask(p)) {
+                            *dst = legal as u8;
+                        }
+                    } else {
+                        m.fill(0);
+                    }
+                }
+            }
+        });
+        Ok(())
+    }
+
     /// Apply one action per slot (see the module documentation); `out` gets one result per
     /// slot.
     pub fn step(&mut self, actions: &[i64], out: &mut [SlotResult]) -> Result<(), String> {
@@ -315,10 +504,19 @@ impl BatchEnv {
         let ready: Vec<bool> = (0..self.controlled.len())
             .map(|j| !e.finished[j] && !over(&e.game) && e.game.needs_action(self.controlled[j]))
             .collect();
+        let pending_before: Vec<usize> = self
+            .controlled
+            .iter()
+            .map(|&p| e.game.players[p].pending.len())
+            .collect();
         for (j, (a, r)) in slots.iter_mut().enumerate() {
             **r = SlotResult::default();
             let p = self.controlled[j];
-            if !ready[j] || over(&e.game) || !e.game.needs_action(p) {
+            if !ready[j]
+                || over(&e.game)
+                || !e.game.needs_action(p)
+                || e.game.players[p].pending.len() != pending_before[j]
+            {
                 continue;
             }
             let legal = e.game.legal_mask(p);
